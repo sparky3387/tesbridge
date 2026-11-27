@@ -176,8 +176,15 @@ because it is known to work.
 The theme and the hidden status bar elements travel in the video
 configuration's `UiConfig` instead, which is where current Android Auto puts
 them; the old `hide_clock` sat at a `ServiceDiscoveryResponse` field the phone
-no longer defines, which is why it did nothing. These have not been tried
-against a phone yet.
+no longer defines, which is why it did nothing.
+
+The element list has a version gate on it. Android Auto only reads it when the
+head unit asked for protocol version 4.3 or newer, and the crate asks for 1.1,
+so the phone takes the legacy path instead and derives the clock, phone signal
+and battery from `ServiceDiscoveryResponse.session_configuration` as masks 1,
+2 and 4. The bridge sends both forms from the same setting, so it works either
+way without having to claim a protocol version it does not implement. Not yet
+tried against a phone.
 
 `[video]` also carries letterboxing margins and content insets for a panel
 whose aspect ratio is not one Android Auto offers. Both default to zero,
