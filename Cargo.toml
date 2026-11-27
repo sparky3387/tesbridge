@@ -1,0 +1,73 @@
+[package]
+name = "tesbridge"
+version = "0.1.0"
+edition = "2024"
+description = "Bridges an Android Auto head unit session onto the Tesla Android web frontend"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+# Pinned to git rather than crates.io 0.3.8: HEAD carries the interleaved TLS
+# fragment decrypt fix (PR #8), without which a session dies with DecryptError
+# as soon as the phone interleaves frames from another channel mid-message.
+# The public API is byte-identical to the published 0.3.8.
+android-auto = { git = "https://github.com/uglyoldbob/android-auto.git", rev = "06c68d5ea8ac4f0ef0ab3b97dc60b9665f7074cb", features = [
+  "wireless",
+  "usb",
+] }
+bluetooth-rust = "0.3.8"
+
+# Not used directly: held below 0.23.44 so the patched rustls-webpki below is
+# actually applied. From 0.23.44 rustls requires rustls-webpki ^0.103.14, which
+# the fork (0.103.9) does not satisfy, and cargo then silently ignores the
+# patch - leaving a build that fails the Android Auto TLS handshake at runtime.
+rustls = { version = ">=0.23.24, <0.23.44", features = ["ring"] }
+
+async-trait = "0.1.88"
+axum = { version = "0.8", features = ["ws"] }
+bytes = "1.10"
+clap = { version = "4.5", features = ["derive"] }
+env_logger = "0.11"
+# Pure Rust FLAC encoder, so cross-building for aarch64 stays a cargo-only affair.
+flacenc = "0.5"
+futures-util = "0.3"
+log = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.40", features = ["full"] }
+toml = "0.8"
+tower-http = { version = "0.6", features = ["fs", "set-header", "trace"] }
+
+# Required by android-auto for the v1 Android Auto client certificate in its
+# src/cert.rs, which upstream rustls-webpki rejects. [patch] only takes effect
+# from the root manifest, so it has to be repeated here even though the library
+# declares it too. Pinned by revision rather than branch so the build does not
+# change under us; main5 is the fork's newest branch.
+#
+# If a build ever warns that this patch "was not used in the crate graph", the
+# TLS handshake will fail at runtime - check the rustls pin above first.
+[patch.crates-io]
+rustls-webpki = { git = "https://github.com/uglyoldbob/webpki", rev = "94030fb9fbebf9a2fe53167d53624f4f2a6dd704" }
+
+# TEMPORARY, and the reason `nix build` will not reproduce right now: a local
+# checkout of the pinned revision, on a `tesbridge-fixes` branch that merges
+# four changes found while testing against a real phone. Each sits on its own
+# branch off upstream master so it can be offered as a separate pull request:
+#
+#   fix-audio-ack        the audio channels acknowledge media indications,
+#                        without which the phone stops after `max_unacked`
+#                        buffers and audio dies after a fraction of a second
+#   fix-driver-position  field 6 of ServiceDiscoveryResponse is a four valued
+#                        enum, not a bool, so the old field inverted its own
+#                        meaning
+#   fix-resolution-enum  the video resolution values past 1440p were off by one
+#   feat-ui-config       the video configuration carries margins, content
+#                        insets, a theme and the status bar elements the head
+#                        unit draws for itself, replacing the dead hide_clock
+#
+# Replace with an upstream revision or a pinned fork once they land.
+[patch."https://github.com/uglyoldbob/android-auto.git"]
+android-auto = { path = "../android-auto" }
+
+[profile.release]
+opt-level = 2
+lto = "thin"

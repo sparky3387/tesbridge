@@ -1,0 +1,208 @@
+# tesbridge
+
+Serves an Android Auto head unit session to the
+[Tesla Android web frontend](https://github.com/tesla-android/frontend), so a
+phone's Android Auto interface appears in any browser - including a Tesla's.
+
+Two existing projects do most of the work:
+
+- [`android-auto`](https://github.com/uglyoldbob/android-auto) implements the
+  Android Auto protocol as a head unit: USB and wireless transports, TLS, frame
+  reassembly, channel multiplexing. It hands over h264 video and PCM audio, and
+  takes touch and sensor events back.
+- [tesla-android/frontend](https://github.com/tesla-android/frontend) is a
+  framework-free web UI that renders a remote display over WebSockets, with an
+  h264 WebCodecs renderer, a FLAC-in-MP4 audio player, touch capture and
+  geolocation forwarding.
+
+tesbridge is the piece in the middle: it implements the protocol crate's head
+unit traits and serves exactly the HTTP and WebSocket surface the frontend
+already expects.
+
+## How the two halves meet
+
+```
+   phone                       tesbridge                        browser
+     |                                                             |
+     |  h264 Annex-B      ──►  pass through, cache SPS/PPS+IDR  ──►|  /sockets/display
+     |  PCM 48k/16k       ──►  mix, duck, FLAC, fragment MP4    ──►|  /sockets/audio
+     |  touch events      ◄──  evdev-style text ──► TouchEvent  ◄──|  /sockets/touchscreen
+     |  GPS sensor        ◄──  location JSON ──► GPSLocation     ◄──|  /sockets/gps
+     |                         display geometry, settings        ◄─►|  /api/*
+```
+
+What each path actually does:
+
+**Video** is a pass-through. The phone encodes h264 and the browser decodes it,
+so nothing transcodes anywhere - the Pi only moves bytes. The one piece of
+cleverness is that parameter sets and the most recent keyframe are cached, and
+replayed to each browser as it connects. Without that, a page load would show
+nothing until the phone happened to emit its next keyframe.
+
+The one byte that is rewritten is in the SPS. Android encodes `profile_idc = 66`
+with no constraint flags, meaning unconstrained Baseline - a profile allowing
+FMO, ASO and redundant slices that no hardware decoder implements, so VA-API has
+no such profile and Firefox rejects the stream outright instead of falling back
+to software (a black screen, with the decoder reporting `EncodingError`).
+Chromium accepts it, since an encoder emitting bare 66 never actually uses those
+tools. Setting `constraint_set0/1_flag` says so explicitly, and the stream then
+decodes on the hardware path in every browser.
+
+**Audio** is the only re-encode. Android Auto sends media as 48 kHz stereo and
+the system and speech channels as 16 kHz mono, independently; the frontend plays
+a single `audio/mp4; codecs="flac"` MediaSource stream. So the three channels
+are resampled, mixed (ducking media under navigation prompts), encoded as FLAC -
+lossless, so the phone's audio survives intact - and wrapped one frame per MP4
+sample. Mixing is driven by arriving audio rather than a timer, so it cannot
+drift against the phone's clock.
+
+**Touch** is a translation between two different models. The frontend emits a
+line-based imitation of multitouch evdev traffic because upstream drives a Linux
+uinput device; Android Auto wants one event per gesture transition carrying every
+pointer currently down, with Android's `PRESS` / `POINTER_DOWN` / `POINTER_UP` /
+`RELEASE` semantics. `src/touch.rs` keeps the slot state to convert one into the
+other, and lifts stuck pointers if a browser disappears mid-gesture.
+
+**GPS** forwards browser geolocation to the phone as sensor data, which is what
+lets navigation work for a phone that has the head unit between it and the sky.
+
+## Running it
+
+A Nix dev shell carries the toolchain and the C dependencies that `aws-lc-rs`
+and BlueZ need:
+
+```sh
+nix develop
+cargo run -- --config tesbridge.toml
+```
+
+Then open `http://localhost:8080/`. Without Nix you need a Rust toolchain plus
+`cmake`, `clang`/`libclang`, `pkg-config` and D-Bus headers.
+
+```
+cargo test     # protocol translation, muxing and mixing are unit tested
+```
+
+### Testing without a Pi
+
+Bluetooth and Wi-Fi are all that is needed. On any Linux box with a Bluetooth
+adapter:
+
+1. Bring up an access point and put its details in `[wireless]`. With
+   NetworkManager:
+   ```sh
+   nmcli device wifi hotspot ifname wlan0 ssid tesbridge password change-me-please
+   ip -4 addr show wlan0        # the address goes in `ip`
+   ip link show wlan0           # the MAC goes in `wifi_mac`
+   ```
+2. `cargo run`, then pair the phone over Bluetooth. Android offers Android Auto
+   once it sees the head unit profile; accept, and it joins the access point and
+   dials `ip:port` itself.
+3. Open the frontend in a browser. The video channel deliberately waits for a
+   browser before taking focus, so connect one within 15 seconds of the session
+   starting or the phone will start without a viewer.
+
+USB works too (`usb = true`) and needs no access point - handy for isolating
+whether a problem is wireless or protocol.
+
+### On a Raspberry Pi 5
+
+Nothing is Pi-specific beyond the device info page, which reads
+`/proc/device-tree/model`, `/sys/class/thermal/thermal_zone0/temp` and
+`/proc/cpuinfo`. Build with `nix build`, which also installs `web/` to
+`share/tesbridge/web`, or cross-build with `cargo-zigbuild` for
+`aarch64-unknown-linux-gnu`.
+
+The load is light: video never transcodes, and FLAC at this block size costs a
+percent or two of one core. The access point and Bluetooth stack are the parts
+worth tuning.
+
+## Choices worth knowing about
+
+- **`android-auto` is pinned to a git revision**, not the published 0.3.8. The
+  public API is identical, but HEAD carries the interleaved-TLS-fragment fix
+  without which a session dies with a decrypt error as soon as the phone
+  interleaves frames from another channel mid-message.
+- **The display resolution is fixed.** Android Auto negotiates it once per
+  session, so the frontend is told `isResponsive: 0` and scales its canvas to
+  fit rather than asking for sizes that cannot be honoured. Change `[video]` and
+  reconnect to change it.
+- **Bluetooth pairing is accepted automatically**, with the passkey logged.
+  That is how a head unit with no keyboard behaves, but it does mean any phone
+  in range can pair while the adapter is discoverable.
+- **Settings that belong to a full Tesla Android install** - soft AP, offline
+  mode, firmware downloads, the updater - are accepted and ignored so the
+  settings pages still render. The audio volume setting is stored and reported
+  back so it survives a reload, but playback gain belongs to the browser, so
+  nothing server side applies it.
+- **The soft AP settings specifically.** The frontend offers a band and channel,
+  and the bridge does not run the access point, so those are still discarded.
+  They matter - wireless Android Auto needs 5 GHz - so this is the next thing
+  worth wiring up.
+
+## Settings
+
+`tesbridge.toml` is the operator's file: hand-edited, full of comments, and
+never written back. Anything the frontend's settings pages change is stored as
+a JSON overlay at `state_file` instead, and that overlay wins on the next start.
+Delete it to return to the configured defaults.
+
+The settings pages can change audio and GPS, which take effect immediately, plus
+a handful that Android Auto only reads during service discovery:
+
+| setting | where |
+|---|---|
+| resolution, frame rate, density | Display |
+| driver position, theme, hidden status bar elements | Head Unit |
+
+Because the protocol reads those once per session, changing one drops the
+Android Auto session and brings a new one up carrying the new value. The phone
+reconnects on its own, over USB in a couple of seconds. The frontend says as
+much when you change one.
+
+The display three take effect immediately that way - a density change is visible
+on the next frame.
+
+**Driver position is sent correctly and appears to do nothing.** Field 6 of
+`ServiceDiscoveryResponse` is a four valued enum - left, right, centre,
+unknown - rather than the boolean the crate modelled it as, which inverted its
+meaning; that is fixed, and the session log line at debug level says which
+value went out. A Pixel 8 still showed no difference between left and right
+across clean sessions at two densities, and showed none when its own driver
+seat setting was forced to the opposite side either. On that build the layout
+looks fixed, so this is kept for being the protocol's own field rather than
+because it is known to work.
+
+The theme and the hidden status bar elements travel in the video
+configuration's `UiConfig` instead, which is where current Android Auto puts
+them; the old `hide_clock` sat at a `ServiceDiscoveryResponse` field the phone
+no longer defines, which is why it did nothing. These have not been tried
+against a phone yet.
+
+`[video]` also carries letterboxing margins and content insets for a panel
+whose aspect ratio is not one Android Auto offers. Both default to zero,
+which is right for a browser that can letterbox the stream itself.
+
+The Display page is patched to offer what Android Auto can actually carry -
+480p/720p/1080p and 30/60 Hz - rather than Tesla Android's own virtual display
+presets, and density is its own control instead of being derived from the
+resolution. See `web/PATCHES.md`.
+
+## Not implemented
+
+- **Microphone input**, so no voice commands. The channel is accepted (refusing
+  it fails the whole session) but never fed; the frontend has no capture path.
+- **Keycodes**, so no steering wheel or hardware buttons. Touch is the whole
+  input surface.
+- **Rear display**, **navigation status** and the sensors beyond location and
+  driving status.
+- **The Tesla browser specifically.** The frontend's WebCodecs renderer needs a
+  recent Chromium; older Tesla firmware may need the Broadway wasm renderer
+  instead (`renderer: 2`), which decodes the same Annex-B stream in software but
+  will struggle above 480p.
+
+## Licensing
+
+tesbridge is GPL-3.0-or-later, inherited from the frontend it vendors in `web/`
+(see `web/PATCHES.md` for the handful of local changes). `android-auto` is
+LGPL-3.0-or-later and is used as a library.

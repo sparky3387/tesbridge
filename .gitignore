@@ -1,0 +1,7 @@
+/target
+result
+result-*
+core.*
+
+# Settings written by the frontend; the TOML holds the defaults.
+tesbridge-state.json

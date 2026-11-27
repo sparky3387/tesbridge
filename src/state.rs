@@ -1,0 +1,288 @@
+//! State shared between the Android Auto session and the HTTP/WebSocket server.
+
+use std::sync::Arc;
+
+use android_auto::SendableAndroidAutoMessage;
+use bytes::Bytes;
+use serde::Serialize;
+use tokio::sync::{RwLock, broadcast, mpsc, watch};
+
+use crate::annexb;
+use crate::config::Config;
+use crate::mixer::Mixer;
+use crate::settings::Settings;
+
+/// Depth of the queue of messages waiting to go to the phone. Input events are
+/// only useful while fresh, so this is deliberately shallow.
+const PHONE_QUEUE: usize = 64;
+
+/// Sample rate everything is mixed to before being encoded.
+pub const AUDIO_SAMPLE_RATE: u32 = 48_000;
+/// Channel count everything is mixed to before being encoded.
+pub const AUDIO_CHANNELS: u16 = 2;
+
+/// What the frontend's `/api/displayState` reports.
+///
+/// Only `renderer` and the geometry really matter to us: the frontend has an
+/// MJPEG path and an h264 path, and Android Auto only ever gives us h264, so
+/// the h264 WebCodecs renderer is pinned. `is_responsive` is reported off
+/// because the phone fixes the resolution for the whole session - letting the
+/// frontend negotiate its own size would just make it ask for sizes we cannot
+/// honour.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayState {
+    pub width: u16,
+    pub height: u16,
+    pub density: u16,
+    pub resolution_preset: u8,
+    pub renderer: u8,
+    pub is_headless: u8,
+    pub is_responsive: u8,
+    pub is_h264: u8,
+    pub refresh_rate: u32,
+    pub quality: u8,
+    pub is_rear_display_enabled: u8,
+    pub is_rear_display_prioritised: u8,
+}
+
+impl DisplayState {
+    /// Derive the state from the current settings.
+    pub fn from_settings(settings: &Settings) -> Self {
+        let (width, height) = settings.dimensions();
+        Self {
+            width,
+            height,
+            density: settings.dpi,
+            // The vendored frontend's preset list is replaced with Android
+            // Auto's three, in this order. See `web/PATCHES.md`.
+            resolution_preset: match settings.resolution.as_str() {
+                "480p" => 0,
+                "1080p" => 2,
+                _ => 1,
+            },
+            renderer: 1,
+            is_headless: 1,
+            is_responsive: 0,
+            is_h264: 1,
+            refresh_rate: settings.fps,
+            quality: 90,
+            is_rear_display_enabled: 0,
+            is_rear_display_prioritised: 0,
+        }
+    }
+}
+
+/// Fan-out point for the h264 stream, plus the cached bytes a late joiner needs.
+pub struct VideoHub {
+    /// Live stream to every connected browser.
+    tx: broadcast::Sender<Bytes>,
+    /// Parameter sets and last keyframe, replayed to new subscribers.
+    primer: RwLock<Primer>,
+    /// Number of browsers currently watching.
+    viewers: watch::Sender<usize>,
+}
+
+#[derive(Default)]
+struct Primer {
+    sps: Option<Bytes>,
+    pps: Option<Bytes>,
+    keyframe: Option<Bytes>,
+}
+
+impl VideoHub {
+    /// Create a hub. `capacity` bounds how far a slow browser may lag before it
+    /// is dropped from the broadcast and has to be re-primed.
+    pub fn new(capacity: usize) -> Self {
+        let (tx, _) = broadcast::channel(capacity);
+        let (viewers, _) = watch::channel(0);
+        Self {
+            tx,
+            primer: RwLock::new(Primer::default()),
+            viewers,
+        }
+    }
+
+    /// Publish one access unit as received from the phone.
+    pub async fn publish(&self, data: Bytes) {
+        // Done before caching or fanning out so every browser, and the primer a
+        // late joiner gets, sees the same corrected parameter sets.
+        let data = match annexb::constrain_baseline_sps(&data) {
+            Some(fixed) => Bytes::from(fixed),
+            None => data,
+        };
+
+        let mut sps = None;
+        let mut pps = None;
+        let mut keyframe = false;
+
+        annexb::for_each_nal(&data, |t, range| match t {
+            annexb::NAL_SPS => sps = Some(data.slice(range)),
+            annexb::NAL_PPS => pps = Some(data.slice(range)),
+            annexb::NAL_IDR => keyframe = true,
+            _ => {}
+        });
+
+        if sps.is_some() || pps.is_some() || keyframe {
+            let mut primer = self.primer.write().await;
+            if let Some(sps) = sps {
+                primer.sps = Some(sps);
+            }
+            if let Some(pps) = pps {
+                primer.pps = Some(pps);
+            }
+            if keyframe {
+                primer.keyframe = Some(data.clone());
+            }
+        }
+
+        // No subscribers is the normal idle case, not an error.
+        let _ = self.tx.send(data);
+    }
+
+    /// Subscribe to the live stream.
+    pub fn subscribe(&self) -> broadcast::Receiver<Bytes> {
+        self.tx.subscribe()
+    }
+
+    /// Bytes to send a newly connected browser before the live stream, so its
+    /// decoder can configure itself and show a frame right away.
+    pub async fn primer_bytes(&self) -> Option<Bytes> {
+        let primer = self.primer.read().await;
+        let keyframe = primer.keyframe.as_ref()?;
+
+        let mut out = Vec::with_capacity(
+            keyframe.len()
+                + primer.sps.as_ref().map_or(0, |b| b.len())
+                + primer.pps.as_ref().map_or(0, |b| b.len()),
+        );
+        // Harmless if the keyframe access unit repeats them: the decoder just
+        // reconfigures with identical parameters.
+        if let Some(sps) = &primer.sps {
+            out.extend_from_slice(sps);
+        }
+        if let Some(pps) = &primer.pps {
+            out.extend_from_slice(pps);
+        }
+        out.extend_from_slice(keyframe);
+        Some(Bytes::from(out))
+    }
+
+    /// Forget the cached stream, so a browser reconnecting after the phone went
+    /// away is not primed with a stale frame from the previous session.
+    pub async fn reset(&self) {
+        *self.primer.write().await = Primer::default();
+    }
+
+    /// Register a viewer, returning a guard that deregisters on drop.
+    pub fn add_viewer(self: &Arc<Self>) -> ViewerGuard {
+        self.viewers.send_modify(|n| *n += 1);
+        ViewerGuard { hub: self.clone() }
+    }
+
+    /// Wait until at least one browser is watching, or `timeout` elapses.
+    ///
+    /// Android Auto blocks video setup on this, which is exactly the gate we
+    /// want: no point telling the phone we have focus with nothing to draw on.
+    /// The timeout keeps a headless boot from stalling the session forever.
+    pub async fn wait_for_viewer(&self, timeout: std::time::Duration) {
+        let mut rx = self.viewers.subscribe();
+        if *rx.borrow_and_update() > 0 {
+            return;
+        }
+        let _ = tokio::time::timeout(timeout, async {
+            while rx.changed().await.is_ok() {
+                if *rx.borrow_and_update() > 0 {
+                    return;
+                }
+            }
+        })
+        .await;
+    }
+}
+
+/// Decrements the viewer count when a display socket goes away.
+pub struct ViewerGuard {
+    hub: Arc<VideoHub>,
+}
+
+impl Drop for ViewerGuard {
+    fn drop(&mut self) {
+        self.hub.viewers.send_modify(|n| *n = n.saturating_sub(1));
+    }
+}
+
+/// Everything the HTTP handlers and the Android Auto traits both need.
+pub struct AppState {
+    pub cfg: Arc<Config>,
+    pub video: Arc<VideoHub>,
+    pub mixer: Arc<Mixer>,
+    /// Fragmented MP4 media segments of FLAC audio, fanned out to browsers.
+    pub audio_tx: broadcast::Sender<Bytes>,
+    /// The MP4 initialisation segment, sent to each browser before any media
+    /// segment. Constant for the life of the process.
+    pub audio_init: Bytes,
+    /// Messages headed for the phone: touch events and sensor updates.
+    ///
+    /// Replaced on every new session, because the protocol crate takes a fresh
+    /// receiver each time a phone connects. Holding one sender forever would
+    /// leave input going nowhere after the first reconnect.
+    to_phone: RwLock<mpsc::Sender<SendableAndroidAutoMessage>>,
+    pub display: RwLock<DisplayState>,
+    /// Bumped whenever a setting the protocol only reads at session start
+    /// changes, which makes the session loop drop the current session and
+    /// bring a new one up carrying the new values.
+    pub restart_session: watch::Sender<u64>,
+    /// Whether a phone is currently connected, for the frontend's banner.
+    pub phone_connected: watch::Sender<bool>,
+    pub settings: RwLock<Settings>,
+}
+
+impl AppState {
+    /// Build the shared state.
+    pub fn new(cfg: Arc<Config>, settings: Settings, audio_init: Bytes) -> Arc<Self> {
+        // Discarded immediately: the first real receiver is handed out when a
+        // phone connects, via `renew_phone_channel`.
+        let (to_phone, _) = mpsc::channel(PHONE_QUEUE);
+        // Deliberately dropping the initial receiver: browsers subscribe on
+        // connect, and with no listeners the mixer's sends are simply discarded
+        // instead of queueing up stale audio.
+        let (audio_tx, _) = broadcast::channel(64);
+        let display = DisplayState::from_settings(&settings);
+
+        Arc::new(Self {
+            mixer: Arc::new(Mixer::new(cfg.audio.clone())),
+            video: Arc::new(VideoHub::new(64)),
+            audio_tx,
+            audio_init,
+            to_phone: RwLock::new(to_phone),
+            display: RwLock::new(display),
+            phone_connected: watch::channel(false).0,
+            restart_session: watch::channel(0).0,
+            settings: RwLock::new(settings),
+            cfg,
+        })
+    }
+
+    /// Ask the session loop to restart, so settings the protocol only reads at
+    /// session start take effect without waiting for the phone to disconnect.
+    pub fn request_session_restart(&self) {
+        self.restart_session.send_modify(|n| *n += 1);
+    }
+
+    /// Replace the outbound channel and return the receiver for a new session.
+    pub async fn renew_phone_channel(&self) -> mpsc::Receiver<SendableAndroidAutoMessage> {
+        let (tx, rx) = mpsc::channel(PHONE_QUEUE);
+        *self.to_phone.write().await = tx;
+        rx
+    }
+
+    /// Queue a message for the phone, logging rather than failing if the
+    /// session is not up - input arriving while disconnected is expected.
+    pub async fn send_to_phone(&self, msg: android_auto::AndroidAutoMessage) {
+        let sender = self.to_phone.read().await;
+        if let Err(e) = sender.try_send(msg.sendable()) {
+            log::debug!("dropping message for phone: {e}");
+        }
+    }
+}

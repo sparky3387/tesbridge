@@ -1,0 +1,213 @@
+//! Runtime configuration, loaded from a TOML file with CLI overrides.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+/// Top level configuration.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Address the HTTP + WebSocket server binds to.
+    pub listen: SocketAddr,
+    /// Directory holding the vendored web frontend.
+    pub web_root: PathBuf,
+    /// Where settings changed from the frontend are stored. This file is
+    /// written by the bridge; the TOML is not.
+    pub state_file: PathBuf,
+    /// Video stream parameters requested from the phone.
+    pub video: VideoConfig,
+    /// Audio mixing parameters.
+    pub audio: AudioConfig,
+    /// Identity reported to the phone.
+    pub head_unit: HeadUnitConfig,
+    /// Wireless (Bluetooth handshake + Wi-Fi AP) settings.
+    pub wireless: WirelessConfig,
+    /// Accept wired USB connections as well as wireless ones.
+    pub usb: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            listen: "0.0.0.0:8080".parse().expect("valid default listen addr"),
+            web_root: PathBuf::from("web"),
+            state_file: PathBuf::from("tesbridge-state.json"),
+            video: VideoConfig::default(),
+            audio: AudioConfig::default(),
+            head_unit: HeadUnitConfig::default(),
+            wireless: WirelessConfig::default(),
+            usb: true,
+        }
+    }
+}
+
+/// Video stream parameters.
+///
+/// Android Auto negotiates one fixed resolution for the life of the session, so
+/// this is what the browser is told to render at as well; the frontend's own
+/// responsive resizing is reported as disabled.
+///
+/// These are defaults only: the settings pages can change all three, and the
+/// stored overlay in `state_file` wins from then on. See `settings`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VideoConfig {
+    /// One of `480p`, `720p` or `1080p`.
+    pub resolution: String,
+    /// 30 or 60.
+    pub fps: u32,
+    /// Display density reported to the phone. Drives Android Auto's UI scaling.
+    pub dpi: u16,
+    /// Total horizontal letterboxing within the negotiated resolution, split
+    /// evenly between the two sides. Zero unless the panel is narrower than
+    /// the resolution Android Auto is rendering at.
+    pub margin_width: u32,
+    /// Total vertical letterboxing, split evenly between top and bottom.
+    pub margin_height: u32,
+    /// Edges Android Auto may draw in but should keep important content out
+    /// of, for chrome the surrounding page overlays on the stream.
+    pub content_insets: Insets,
+}
+
+impl Default for VideoConfig {
+    fn default() -> Self {
+        Self {
+            resolution: "720p".to_string(),
+            fps: 30,
+            dpi: 160,
+            margin_width: 0,
+            margin_height: 0,
+            content_insets: Insets::default(),
+        }
+    }
+}
+
+/// Edge insets in pixels, all zero by default.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Insets {
+    pub top: u32,
+    pub bottom: u32,
+    pub left: u32,
+    pub right: u32,
+}
+
+impl Insets {
+    /// The protocol form of these insets.
+    pub fn to_crate(self) -> android_auto::DisplayInsets {
+        android_auto::DisplayInsets {
+            top: self.top,
+            bottom: self.bottom,
+            left: self.left,
+            right: self.right,
+        }
+    }
+}
+
+/// Audio mixing parameters.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AudioConfig {
+    /// Gain applied to the media channel while a navigation prompt or system
+    /// sound is playing, matching how a real head unit ducks music.
+    pub duck_gain: f32,
+    /// Upper bound on buffered audio per channel. Older audio is dropped past
+    /// this, trading a glitch for bounded latency.
+    pub max_buffer_ms: u32,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            duck_gain: 0.35,
+            max_buffer_ms: 400,
+        }
+    }
+}
+
+/// Head unit identity sent to the phone during the service handshake.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HeadUnitConfig {
+    pub name: String,
+    pub car_model: String,
+    pub car_year: String,
+    pub car_serial: String,
+    /// Where the driver sits: `left`, `right` or `centre`.
+    pub driver_position: String,
+    pub manufacturer: String,
+    pub model: String,
+    pub sw_build: String,
+    pub sw_version: String,
+    pub native_media: bool,
+    /// Status bar elements the surrounding page already draws, so Android Auto
+    /// should leave them out of its own. Any of `clock`, `battery`, `signal`.
+    pub head_unit_ui_elements: Vec<String>,
+    /// `auto`, `light` or `dark`.
+    pub theme: String,
+}
+
+impl Default for HeadUnitConfig {
+    fn default() -> Self {
+        Self {
+            name: "tesbridge".to_string(),
+            car_model: "Tesla".to_string(),
+            car_year: "2020".to_string(),
+            car_serial: "tesbridge".to_string(),
+            driver_position: "left".to_string(),
+            manufacturer: "tesbridge".to_string(),
+            model: "Raspberry Pi".to_string(),
+            sw_build: "1".to_string(),
+            sw_version: "1.0".to_string(),
+            native_media: false,
+            head_unit_ui_elements: Vec::new(),
+            theme: "auto".to_string(),
+        }
+    }
+}
+
+/// Wireless Android Auto settings.
+///
+/// The phone is handed these over Bluetooth RFCOMM and then joins the access
+/// point and dials the TCP port. tesbridge does not create the access point:
+/// bring it up with NetworkManager or hostapd and describe it here.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WirelessConfig {
+    /// Offer wireless Android Auto over Bluetooth.
+    pub enabled: bool,
+    /// SSID of the access point the phone should join.
+    pub ssid: String,
+    /// Pre-shared key for that access point.
+    pub psk: String,
+    /// MAC address of the Wi-Fi interface running the access point.
+    pub wifi_mac: String,
+    /// Address the phone connects back to, on the access point subnet.
+    pub ip: String,
+    /// TCP port the Android Auto session is accepted on.
+    pub port: u16,
+}
+
+impl Default for WirelessConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            ssid: "tesbridge".to_string(),
+            psk: "tesbridge1234".to_string(),
+            wifi_mac: "00:00:00:00:00:00".to_string(),
+            ip: "10.42.0.1".to_string(),
+            port: 5277,
+        }
+    }
+}
+
+impl Config {
+    /// Read configuration from a TOML file.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        toml::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))
+    }
+}

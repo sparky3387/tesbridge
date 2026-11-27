@@ -1,0 +1,99 @@
+# tesbridge configuration.
+#
+# Everything here has a default; this file exists mainly so the wireless
+# settings match the access point your Pi is actually running.
+
+# Address the frontend and its WebSockets are served on.
+listen = "0.0.0.0:8080"
+
+# Directory holding the vendored web frontend.
+web_root = "web"
+
+# Where settings changed from the frontend are stored. This file is written by
+# the bridge and overrides the defaults below; delete it to go back to them.
+state_file = "tesbridge-state.json"
+
+# Accept wired Android Auto over USB as well as wireless.
+usb = true
+
+# The video and head unit settings below are starting points: the frontend's
+# settings pages can change resolution, frame rate, density, left hand drive and
+# the clock, and those changes live in `state_file` from then on.
+
+[video]
+# Resolution negotiated with the phone: "480p", "720p" or "1080p".
+# Android Auto fixes this for the whole session, and it is also the coordinate
+# space for touch input. 720p is the sweet spot for a Pi 5 driving a browser.
+resolution = "720p"
+
+# 30 or 60. 60 doubles the bitrate for little benefit on a car screen.
+fps = 30
+
+# Display density reported to the phone, which is what drives Android Auto's UI
+# scaling. Raise it for larger text and controls.
+dpi = 160
+
+# Letterboxing within the negotiated resolution, in pixels, split evenly
+# between the two sides. Android Auto only offers three resolutions, so a panel
+# with a different aspect ratio either stretches or pillarboxes; these say how
+# much of the frame to leave blank so it can pillarbox instead. Zero for a
+# browser, which can letterbox the stream itself.
+margin_width = 0
+margin_height = 0
+
+# Edges Android Auto may draw in but should keep important content out of, for
+# chrome the surrounding page overlays on top of the stream.
+[video.content_insets]
+top = 0
+bottom = 0
+left = 0
+right = 0
+
+[audio]
+# Gain applied to media while a navigation prompt or system sound plays.
+duck_gain = 0.35
+
+# Upper bound on buffered audio per channel, in milliseconds. Lower means
+# tighter latency and a greater chance of a dropout under load.
+max_buffer_ms = 400
+
+[head_unit]
+# What the phone shows and remembers this head unit as.
+name = "tesbridge"
+car_model = "Tesla"
+car_year = "2020"
+car_serial = "tesbridge"
+
+# Where the driver sits: "left", "right" or "centre". Android Auto has a
+# left and a right hand drive layout and picks between them with this.
+driver_position = "left"
+manufacturer = "tesbridge"
+model = "Raspberry Pi 5"
+sw_build = "1"
+sw_version = "1.0"
+native_media = false
+
+# Status bar elements the surrounding page already draws, so Android Auto
+# leaves them out of its own. Any of "clock", "battery", "signal".
+head_unit_ui_elements = []
+
+# "auto", "light" or "dark". Android Auto decides for itself under "auto".
+theme = "auto"
+
+[wireless]
+# Offer wireless Android Auto over Bluetooth. Needs a Bluetooth adapter and a
+# running access point; tesbridge does not create the access point itself.
+enabled = true
+
+# The access point the phone is told to join, and where to dial back.
+ssid = "tesbridge"
+psk = "change-me-please"
+
+# MAC address of the interface running the access point:
+#   ip link show wlan0
+wifi_mac = "54:AE:BC:EA:49:FF"
+
+# The address on that network the phone connects to, and the port the Android
+# Auto session is accepted on.
+ip = "10.42.0.1"
+port = 5277
