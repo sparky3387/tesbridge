@@ -183,6 +183,13 @@ against a phone yet.
 whose aspect ratio is not one Android Auto offers. Both default to zero,
 which is right for a browser that can letterbox the stream itself.
 
+`[head_unit]` declares what the car runs on - `fuel_types` and
+`ev_connectors`, defaulting to electric on NACS and Supercharger. Android Auto
+hands these to navigation apps, which is what makes Google Maps offer charging
+stops rather than petrol stations. They are part of the sensor channel the
+bridge already advertises, so they cost nothing extra to send. Also untried
+against a phone.
+
 The Display page is patched to offer what Android Auto can actually carry -
 480p/720p/1080p and 30/60 Hz - rather than Tesla Android's own virtual display
 presets, and density is its own control instead of being derived from the

@@ -94,6 +94,42 @@ pub struct Insets {
     pub right: u32,
 }
 
+/// The protocol enum for a fuel type name, if it names one.
+pub fn fuel_type(name: &str) -> Option<android_auto::Wifi::fuel_type::Enum> {
+    use android_auto::Wifi::fuel_type::Enum;
+    Some(match name {
+        "unleaded" => Enum::UNLEADED,
+        "leaded" => Enum::LEADED,
+        "diesel" => Enum::DIESEL_1,
+        "biodiesel" => Enum::BIODIESEL,
+        "e85" => Enum::E85,
+        "lpg" => Enum::LPG,
+        "cng" => Enum::CNG,
+        "lng" => Enum::LNG,
+        "electric" => Enum::ELECTRIC,
+        "hydrogen" => Enum::HYDROGEN,
+        _ => return None,
+    })
+}
+
+/// The protocol enum for a charging connector name, if it names one.
+pub fn ev_connector(name: &str) -> Option<android_auto::Wifi::ev_connector_type::Enum> {
+    use android_auto::Wifi::ev_connector_type::Enum;
+    Some(match name {
+        "j1772" => Enum::J1772,
+        "mennekes" => Enum::MENNEKES,
+        "chademo" => Enum::CHADEMO,
+        "combo1" => Enum::COMBO_1,
+        "combo2" => Enum::COMBO_2,
+        "gbt" => Enum::GBT,
+        "nacs" => Enum::NACS,
+        "supercharger" => Enum::TESLA_SUPERCHARGER,
+        "hpwc" => Enum::TESLA_HPWC,
+        "roadster" => Enum::TESLA_ROADSTER,
+        _ => return None,
+    })
+}
+
 impl Insets {
     /// The protocol form of these insets.
     pub fn to_crate(self) -> android_auto::DisplayInsets {
@@ -147,6 +183,15 @@ pub struct HeadUnitConfig {
     pub head_unit_ui_elements: Vec<String>,
     /// `auto`, `light` or `dark`.
     pub theme: String,
+    /// What the car runs on, which navigation apps use to decide whether to
+    /// route via fuel or charging stops. Any of `unleaded`, `leaded`,
+    /// `diesel`, `biodiesel`, `e85`, `lpg`, `cng`, `lng`, `electric`,
+    /// `hydrogen`.
+    pub fuel_types: Vec<String>,
+    /// Charging connectors the car accepts, for an electric one. Any of
+    /// `j1772`, `mennekes`, `chademo`, `combo1`, `combo2`, `gbt`, `nacs`,
+    /// `supercharger`, `hpwc`, `roadster`.
+    pub ev_connectors: Vec<String>,
 }
 
 impl Default for HeadUnitConfig {
@@ -164,6 +209,11 @@ impl Default for HeadUnitConfig {
             native_media: false,
             head_unit_ui_elements: Vec::new(),
             theme: "auto".to_string(),
+            // A Tesla on the NACS plug, since that is what this is built to
+            // sit in. Superchargers are listed alongside because Android Auto
+            // treats them as a separate connector.
+            fuel_types: vec!["electric".to_string()],
+            ev_connectors: vec!["nacs".to_string(), "supercharger".to_string()],
         }
     }
 }

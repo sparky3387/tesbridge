@@ -80,6 +80,18 @@ head_unit_ui_elements = []
 # "auto", "light" or "dark". Android Auto decides for itself under "auto".
 theme = "auto"
 
+# What the car runs on. Navigation apps use this to decide whether to route via
+# fuel or charging stops, so an electric car gets chargers on the map instead of
+# petrol stations. One or more of: unleaded, leaded, diesel, biodiesel, e85,
+# lpg, cng, lng, electric, hydrogen.
+fuel_types = ["electric"]
+
+# Charging connectors the car accepts, which narrows those suggestions to ones
+# it can actually use. Only meaningful alongside "electric". One or more of:
+# j1772, mennekes, chademo, combo1, combo2, gbt, nacs, supercharger, hpwc,
+# roadster.
+ev_connectors = ["nacs", "supercharger"]
+
 [wireless]
 # Offer wireless Android Auto over Bluetooth. Needs a Bluetooth adapter and a
 # running access point; tesbridge does not create the access point itself.

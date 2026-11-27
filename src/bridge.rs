@@ -19,9 +19,25 @@ use bluetooth_rust::BluetoothAdapterTrait;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::settings::Settings;
 use crate::state::AppState;
+
+/// Map configured names onto protocol enums, dropping - with a warning - any
+/// the protocol has no value for, so a typo costs one entry rather than the
+/// session.
+fn named<T>(names: &[String], lookup: fn(&str) -> Option<T>, what: &str) -> Vec<T> {
+    names
+        .iter()
+        .filter_map(|name| match lookup(name) {
+            Some(value) => Some(value),
+            None => {
+                log::warn!("ignoring unknown {what} {name}");
+                None
+            }
+        })
+        .collect()
+}
 
 /// How long video setup waits for a browser before giving up and telling the
 /// phone we have focus anyway.
@@ -85,7 +101,17 @@ impl Bridge {
                         theme: settings.theme_enum(),
                     },
                 },
-                sensors: SensorInformation { sensors },
+                sensors: SensorInformation {
+                    sensors,
+                    // Unknown names are dropped with a warning rather than
+                    // failing the session over a typo in the config file.
+                    fuel_types: named(&cfg.head_unit.fuel_types, config::fuel_type, "fuel type"),
+                    ev_connector_types: named(
+                        &cfg.head_unit.ev_connectors,
+                        config::ev_connector,
+                        "charging connector",
+                    ),
+                },
                 input: InputConfiguration {
                     // No physical buttons on a browser, so no keycodes are
                     // claimed; touch is the whole input surface.
