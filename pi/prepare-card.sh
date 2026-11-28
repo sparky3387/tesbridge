@@ -118,6 +118,11 @@ sleep 2
 
 say "making the data filesystem"
 mkfs.ext4 -q -F -L "$LABEL" "${PART}3"
+# Every shutdown this card ever gets will be the car cutting the power, so a
+# journal replay is the normal case rather than the exceptional one. Ext4 is
+# shipped checking only when it feels like it; here it checks every mount,
+# which on a filesystem this small is lost in the noise of booting.
+tune2fs -c 1 "${PART}3" >/dev/null
 
 # --- move the bridge's data onto it ------------------------------------------
 

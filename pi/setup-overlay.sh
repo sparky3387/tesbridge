@@ -26,6 +26,7 @@ MOUNT="${MOUNT:-/mnt/tesbridge}"
 LABEL="${LABEL:-tesbridge-data}"
 CONF_DIR=/etc/tesbridge
 STATE_DIR=/var/lib/tesbridge
+CMDLINE=/boot/firmware/cmdline.txt
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
 
@@ -49,6 +50,10 @@ status() {
     fi
     if overlay_next; then say "overlay will be active after the next reboot"
     else say "overlay will be off after the next reboot"
+    fi
+    if overlay_now && ! grep -q "recurse=0" /proc/cmdline; then
+        say "WARNING: the overlay is covering every filesystem, this one included -"
+        say "         nothing written to $STATE_DIR survives a reboot. Run --on again."
     fi
     if data_is_separate; then
         say "$CONF_DIR and $STATE_DIR are on their own filesystem, so they persist"
@@ -151,6 +156,21 @@ EOF
     if ! overlay_next; then
         die "raspi-config reported success but the kernel command line is unchanged"
     fi
+
+    # Left to itself overlayroot overlays every filesystem it finds, not just
+    # the root - including the one holding the certificate and the settings,
+    # which it mounts read-only and covers with a tmpfs. Everything then
+    # appears to work and nothing survives a reboot. recurse=0 confines it to
+    # the root, which is the only filesystem that wanted protecting.
+    if ! grep -q "overlayroot=tmpfs:recurse=0" "$CMDLINE"; then
+        say "confining the overlay to the root filesystem"
+        sed -i -e "s/overlayroot=tmpfs\([^:]\)/overlayroot=tmpfs:recurse=0\1/" \
+            -e "s/overlayroot=tmpfs$/overlayroot=tmpfs:recurse=0/" "$CMDLINE"
+        grep -q "overlayroot=tmpfs:recurse=0" "$CMDLINE" ||
+            die "cannot add recurse=0 to $CMDLINE; the data partition would be discarded"
+    fi
+
+    sync
     say "overlay enabled; reboot for it to take effect"
 }
 
