@@ -238,6 +238,10 @@ pub struct AppState {
     /// Bumped when a certificate has been issued or renewed, so the TLS
     /// listener starts or reloads without the bridge being restarted.
     pub cert_updated: watch::Sender<u64>,
+    /// When a key frame was last asked for, so a page that opens several
+    /// sockets at once asks the phone to restart its stream once rather than
+    /// several times.
+    last_keyframe_request: std::sync::Mutex<Option<std::time::Instant>>,
     pub settings: RwLock<Settings>,
 }
 
@@ -263,6 +267,7 @@ impl AppState {
             phone_connected: watch::channel(false).0,
             restart_session: watch::channel(0).0,
             cert_updated: watch::channel(0).0,
+            last_keyframe_request: std::sync::Mutex::new(None),
             settings: RwLock::new(settings),
             cfg,
         })
@@ -272,6 +277,47 @@ impl AppState {
     /// session start take effect without waiting for the phone to disconnect.
     pub fn request_session_restart(&self) {
         self.restart_session.send_modify(|n| *n += 1);
+    }
+
+    /// Ask the phone to send a key frame, by telling it video focus changed.
+    ///
+    /// There is no "send me a key frame" message in the protocol. What there
+    /// is, is a focus indication the phone answers by restarting its stream -
+    /// and a restarted stream opens with parameter sets and an IDR, which is
+    /// exactly what a decoder that just attached needs. Without this a browser
+    /// that connects while nothing is cached shows black until the phone emits
+    /// a key frame of its own accord, which on a screen that is not changing
+    /// can be a long time.
+    ///
+    /// Throttled, because one page opens several sockets within a few
+    /// milliseconds and there is no point asking more than once.
+    pub async fn request_keyframe(&self) {
+        const THROTTLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+        if !*self.phone_connected.borrow() {
+            return;
+        }
+
+        {
+            let mut last = self
+                .last_keyframe_request
+                .lock()
+                .expect("keyframe request time is never poisoned");
+            let now = std::time::Instant::now();
+            if last.is_some_and(|at| now.duration_since(at) < THROTTLE) {
+                return;
+            }
+            *last = Some(now);
+        }
+
+        let mut indication = android_auto::Wifi::VideoFocusIndication::new();
+        indication.set_focus_mode(android_auto::Wifi::video_focus_mode::Enum::FOCUSED);
+        // Unrequested: the phone did not ask, we are telling it.
+        indication.set_unrequested(true);
+
+        log::debug!("asking the phone for a key frame");
+        self.send_to_phone(android_auto::AndroidAutoMessage::VideoFocus(indication))
+            .await;
     }
 
     /// Replace the outbound channel and return the receiver for a new session.

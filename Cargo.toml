@@ -75,6 +75,10 @@ rustls-webpki = { git = "https://github.com/uglyoldbob/webpki", rev = "94030fb9f
 #   feat-fuel-types      the sensor channel declares the vehicle's fuel types
 #                        and charging connectors, which is what lets navigation
 #                        route via compatible chargers
+#   fix-rfcomm-channel   the Android Auto bluetooth service has to sit on a
+#                        channel HFP has not already taken
+#   feat-video-focus     a head unit can take video focus unprompted, which is
+#                        the only way to ask the phone for a key frame
 #
 # Replace with an upstream revision or a pinned fork once they land.
 [patch."https://github.com/uglyoldbob/android-auto.git"]

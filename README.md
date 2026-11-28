@@ -39,6 +39,13 @@ cleverness is that parameter sets and the most recent keyframe are cached, and
 replayed to each browser as it connects. Without that, a page load would show
 nothing until the phone happened to emit its next keyframe.
 
+That cache is empty for the first browser of a session, so there is a second
+half: when there is nothing to prime with, the phone is asked for a key frame.
+The protocol has no message for that, so the way to ask is to tell the phone
+video focus has changed, which makes it restart its stream - and a restarted
+stream opens with parameter sets and an IDR. Throttled to once a second,
+because one page load opens several sockets at once.
+
 The one byte that is rewritten is in the SPS. Android encodes `profile_idc = 66`
 with no constraint flags, meaning unconstrained Baseline - a profile allowing
 FMO, ASO and redundant slices that no hardware decoder implements, so VA-API has

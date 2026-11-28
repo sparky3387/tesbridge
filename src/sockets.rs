@@ -55,10 +55,17 @@ async fn display_stream(state: Arc<AppState>, socket: WebSocket) {
 
     // Parameter sets and the last keyframe first, so the decoder can configure
     // itself and paint something before the next keyframe arrives.
-    if let Some(primer) = state.video.primer_bytes().await
-        && sender.send(Message::Binary(primer)).await.is_err()
-    {
-        return;
+    match state.video.primer_bytes().await {
+        Some(primer) => {
+            if sender.send(Message::Binary(primer)).await.is_err() {
+                return;
+            }
+        }
+        // Nothing cached yet, which is the case for the first browser of a
+        // session: the primer is cleared when a session starts, and until the
+        // phone sends an IDR there is nothing to prime with. Asking for one
+        // beats waiting for it.
+        None => state.request_keyframe().await,
     }
 
     loop {
@@ -72,10 +79,13 @@ async fn display_stream(state: Arc<AppState>, socket: WebSocket) {
                 // The browser fell behind and lost frames, so its decoder needs
                 // a keyframe again before anything will decode.
                 log::warn!("display socket lagged, dropped {skipped} access units");
-                if let Some(primer) = state.video.primer_bytes().await
-                    && sender.send(Message::Binary(primer)).await.is_err()
-                {
-                    break;
+                match state.video.primer_bytes().await {
+                    Some(primer) => {
+                        if sender.send(Message::Binary(primer)).await.is_err() {
+                            break;
+                        }
+                    }
+                    None => state.request_keyframe().await,
                 }
             }
             Err(RecvError::Closed) => break,
