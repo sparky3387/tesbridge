@@ -121,6 +121,19 @@ else
     say "then re-run this script. USB Android Auto is unaffected."
 fi
 
+# --- certificates ------------------------------------------------------------
+
+mkdir -p /etc/tesbridge /var/lib/tesbridge/acme
+chmod 700 /var/lib/tesbridge/acme
+
+if [ -x /usr/bin/acme.sh ] || [ -x /usr/local/bin/acme.sh ]; then
+    say "acme.sh is present, so the settings page can issue a certificate"
+else
+    say "acme.sh is not installed, so https cannot be set up and the browser"
+    say "will not share its location, leaving the phone without gps. With the"
+    say "Pi online once:  apt install acme.sh"
+fi
+
 # --- start it ----------------------------------------------------------------
 
 say "enabling the service"

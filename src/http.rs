@@ -40,6 +40,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/browserAudioVolume", post(browser_audio_volume))
         .route("/api/gpsState", post(gps_state))
         .route("/api/headUnit", post(head_unit))
+        .route("/api/certificate", get(certificate).post(post_certificate))
+        .route("/api/certificate/issue", post(issue_certificate))
         // Accepted so the settings UI works, but nothing here manages the
         // access point or any offline mode.
         .route("/api/softApBand", post(ignored))
@@ -203,6 +205,135 @@ async fn head_unit(State(state): State<Arc<AppState>>, body: String) -> impl Int
     }
 
     StatusCode::OK
+}
+
+/// What the certificate panel shows.
+///
+/// The DNS token is reported as present or absent and never returned: there is
+/// no reason for a browser to be able to read a credential back out, and the
+/// settings page only ever needs to know whether one has been set.
+async fn certificate(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let settings = state.settings.read().await;
+    let cert = &settings.certificate;
+    let (issued_cert, _) = state.cfg.tls.issued();
+
+    axum::Json(json!({
+        "hostname": cert.hostname,
+        "email": cert.email,
+        "dnsProvider": cert.dns_provider,
+        "staging": cert.staging,
+        "hasToken": !cert.dns_token.trim().is_empty(),
+        "ready": cert.complete().is_ok(),
+        "problem": cert.complete().err(),
+        // Whether a certificate is actually in place, which is a different
+        // question from whether one has been configured.
+        "serving": state.cfg.tls.pair().is_some(),
+        "issuedAt": issued_at(&issued_cert),
+    }))
+}
+
+/// Last-modified time of the issued certificate, as a unix timestamp.
+///
+/// Not the expiry date, which would mean parsing the certificate; a renewal
+/// moves this forward, which is the thing worth seeing on a settings page.
+fn issued_at(path: &std::path::Path) -> Option<u64> {
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs())
+}
+
+/// Store the certificate settings. Issuance is a separate, explicit step.
+async fn post_certificate(State(state): State<Arc<AppState>>, body: String) -> impl IntoResponse {
+    let Ok(requested) = serde_json::from_str::<Value>(&body) else {
+        return (StatusCode::BAD_REQUEST, "not json");
+    };
+
+    let mut settings = state.settings.write().await;
+    let cert = &mut settings.certificate;
+
+    if let Some(hostname) = requested.get("hostname").and_then(Value::as_str) {
+        cert.hostname = hostname.trim().to_lowercase();
+    }
+    if let Some(email) = requested.get("email").and_then(Value::as_str) {
+        cert.email = email.trim().to_string();
+    }
+    if let Some(provider) = requested.get("dnsProvider").and_then(Value::as_str) {
+        cert.dns_provider = provider.trim().to_lowercase();
+    }
+    if let Some(staging) = requested.get("staging").and_then(Value::as_bool) {
+        cert.staging = staging;
+    }
+    // An absent or empty token leaves the stored one alone, so the page can be
+    // saved again without having to retype a credential it cannot read.
+    if let Some(token) = requested.get("dnsToken").and_then(Value::as_str) {
+        if !token.trim().is_empty() {
+            cert.dns_token = token.trim().to_string();
+        }
+    }
+
+    let hostname = cert.hostname.clone();
+    settings.save(&state.cfg.state_file);
+    drop(settings);
+
+    // The name has to resolve on the access point, where there is no public
+    // DNS to fall back on. Takes effect when the access point next starts,
+    // since that is when NetworkManager spawns the dnsmasq that reads it.
+    match crate::acme::publish_hostname(&hostname, &state.cfg.wireless.ip) {
+        Ok(true) => log::info!("the access point will answer for {hostname} after it restarts"),
+        Ok(false) => {}
+        Err(e) => log::warn!("{e}"),
+    }
+
+    log::info!("certificate settings saved for {hostname:?}");
+    (StatusCode::OK, "saved")
+}
+
+/// Ask Let's Encrypt for a certificate, now.
+///
+/// Deliberately synchronous from the browser's point of view: issuance takes
+/// the better part of a minute, almost all of it waiting for DNS, and a
+/// settings page that reports the outcome is far more useful than one that
+/// reports that something has been started.
+async fn issue_certificate(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let certificate = state.settings.read().await.certificate.clone();
+
+    if let Err(problem) = certificate.complete() {
+        return (StatusCode::BAD_REQUEST, problem);
+    }
+
+    let dir = state.cfg.tls.dir.clone();
+    log::info!(
+        "requesting a {} certificate for {}",
+        if certificate.staging {
+            "staging"
+        } else {
+            "live"
+        },
+        certificate.hostname,
+    );
+
+    match crate::acme::issue(&certificate, &dir).await {
+        Ok(_) => {
+            // Tells the listener to pick it up. Starting or reloading TLS is
+            // not this handler's job - it is still answering over http, quite
+            // possibly on the connection that asked.
+            state.cert_updated.send_modify(|n| *n += 1);
+            log::info!("certificate issued for {}", certificate.hostname);
+            (
+                StatusCode::OK,
+                format!(
+                    "issued for {}; https is live on this address",
+                    certificate.hostname
+                ),
+            )
+        }
+        Err(e) => {
+            log::error!("certificate issuance failed: {e}");
+            (StatusCode::BAD_GATEWAY, e)
+        }
+    }
 }
 
 async fn device_info(State(state): State<Arc<AppState>>) -> impl IntoResponse {

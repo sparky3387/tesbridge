@@ -731,6 +731,65 @@
       transform: translateX(24px);
     }
 
+    /* tesbridge: the certificate panel needs a text field and a button, which
+       Tesla Android's settings pages never had. */
+    .settings-text-field {
+      min-width: 260px;
+      padding: 10px 12px;
+      font-size: 15px;
+      font-family: inherit;
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px;
+      text-align: right;
+    }
+
+    .settings-text-field:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .settings-text-field:disabled {
+      opacity: 0.6;
+    }
+
+    .settings-button-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 12px;
+    }
+
+    .settings-button {
+      padding: 10px 20px;
+      font-size: 15px;
+      font-weight: 700;
+      font-family: inherit;
+      color: #fff;
+      background: #a84a4a;
+      border: none;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .settings-button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    /* Issuance failures are several lines of explanation from Let's Encrypt,
+       so this wraps rather than truncating. */
+    .settings-button-status {
+      max-width: 420px;
+      font-size: 13px;
+      line-height: 1.35;
+      color: rgba(255, 255, 255, 0.7);
+      white-space: pre-wrap;
+      text-align: right;
+    }
+
     .settings-volume-wrap {
       display: flex;
       align-items: center;

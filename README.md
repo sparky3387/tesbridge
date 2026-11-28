@@ -159,6 +159,7 @@ a handful that Android Auto only reads during service discovery:
 |---|---|
 | resolution, frame rate, density | Display |
 | driver position, theme, hidden status bar elements | Head Unit |
+| hostname, contact address, DNS token, staging | Certificate |
 
 Because the protocol reads those once per session, changing one drops the
 Android Auto session and brings a new one up carrying the new value. The phone
@@ -206,6 +207,41 @@ The Display page is patched to offer what Android Auto can actually carry -
 480p/720p/1080p and 30/60 Hz - rather than Tesla Android's own virtual display
 presets, and density is its own control instead of being derived from the
 resolution. See `web/PATCHES.md`.
+
+## https, and why it is not optional
+
+The frontend is served over plain http until a certificate exists, and that
+costs more than it looks like: browsers only hand over `navigator.geolocation`
+in a secure context, and that location is the only GPS the phone gets. Over
+http the position is never offered and nothing reports an error - navigation on
+the phone simply has nothing to go on.
+
+So the Certificate page asks for a hostname, a contact address and a DNS API
+token, and gets a certificate from Let's Encrypt over DNS-01. Nothing about the
+deployment is in the source: the name is a setting, because a certificate
+belongs to an installation rather than to the software.
+
+DNS-01 rather than the usual http challenge because a head unit is never
+reachable from the internet. The work is done by `acme.sh`, which speaks about
+a hundred and fifty DNS APIs, so supporting a second provider is a dropdown
+entry rather than an integration. Cloudflare is wired up.
+
+Three details that are easy to get wrong:
+
+- **The name has to resolve in the car, where there is no internet.** A public
+  A record is unreachable from a Tesla joined to the Pi's access point, whose
+  only resolver is the Pi. So setting the hostname also writes it into
+  NetworkManager's shared dnsmasq, which answers for it locally.
+- **https starts without a restart.** The listener waits for a certificate to
+  appear rather than being configured with one, so issuing from the settings
+  page turns it on, and a renewal three months later swaps the keys under a
+  running listener.
+- **The token is write-only.** It is stored on the Pi in the settings overlay,
+  which is written `0600` for that reason, and the API reports only whether one
+  is set.
+
+Issue against the staging environment first. Let's Encrypt counts failures
+against the live endpoint, and a mistyped token is a failure.
 
 ## Not implemented
 

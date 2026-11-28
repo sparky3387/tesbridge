@@ -29,6 +29,9 @@
         // tesbridge: Android Auto's own behaviour, which Tesla Android had no
         // equivalent of.
         { id: "headUnit", title: "Head Unit", icon: "directions_car" },
+        // tesbridge: https, without which the browser will not share its
+        // location and the phone gets no GPS.
+        { id: "certificate", title: "Certificate", icon: "lock" },
         { id: "device", title: "Device", icon: "developer_board" },
       ];
 
@@ -81,6 +84,10 @@
       }
       if (this.activeSectionId === "headUnit") {
         await this._renderHeadUnitSection(token);
+        return;
+      }
+      if (this.activeSectionId === "certificate") {
+        await this._renderCertificateSection(token);
         return;
       }
       if (this.activeSectionId === "device") {
@@ -545,6 +552,114 @@
       this._appendDescription(
         "Each of these tells Android Auto the head unit already draws that part of the status bar, so it should leave its own out. This replaces the old hide-clock flag, which sat at a field current Android Auto no longer reads.",
       );
+    }
+
+    async _renderCertificateSection(token) {
+      this._appendLoadingState();
+
+      let state;
+      try {
+        state = await this.apiClient.getCertificate();
+      } catch (_error) {
+        this._renderErrorState("Service error");
+        return;
+      }
+
+      if (token !== this._renderToken || this.activeSectionId !== "certificate") {
+        return;
+      }
+
+      const save = async (payload) => {
+        try {
+          await this.apiClient.setCertificate(payload);
+          await this._renderActiveSection();
+        } catch (_error) {
+          this._renderErrorState("Service error");
+        }
+      };
+
+      this.content.innerHTML = "";
+
+      this._appendTile({
+        icon: state.serving ? "lock" : "lock_open",
+        title: state.serving ? "Serving over https" : "Serving over http",
+        subtitle: state.serving
+          ? "The browser will share its location"
+          : "The browser will refuse to share its location",
+        trailing: this._createTrailingText(
+          state.issuedAt ? new Date(state.issuedAt * 1000).toLocaleDateString() : "none",
+        ),
+      });
+      this._appendDescription(
+        "Browsers only hand over geolocation in a secure context, and that location is the only GPS the phone gets - so without a certificate navigation on the phone has nothing to go on, and nothing reports an error. The certificate has to be one the car already trusts, which means a real one for a real name rather than something self signed.",
+      );
+      this._appendDivider();
+
+      this._appendTile({
+        icon: "dns",
+        title: "Hostname",
+        subtitle: "The name the car asks for, and the name on the certificate",
+        trailing: this._createTextField(state.hostname, "tesbridge.example.com", async (value) => {
+          await save({ hostname: value });
+        }),
+      });
+      this._appendDescription(
+        "Point an A record for this name at the access point's address. The Pi answers for it on its own network too, because in the car there is no internet and so no public DNS to ask.",
+      );
+      this._appendDivider();
+
+      this._appendTile({
+        icon: "mail",
+        title: "Contact address",
+        subtitle: "Where Let's Encrypt sends expiry warnings",
+        trailing: this._createTextField(state.email, "you@example.com", async (value) => {
+          await save({ email: value });
+        }),
+      });
+      this._appendDivider();
+
+      this._appendTile({
+        icon: "key",
+        title: "DNS API token",
+        subtitle: state.hasToken ? "Set - type to replace" : "Needed to answer the DNS challenge",
+        trailing: this._createTextField("", state.hasToken ? "unchanged" : "token", async (value) => {
+          await save({ dnsToken: value });
+        }, true),
+      });
+      this._appendDescription(
+        "Nothing here is reachable from the internet, so the certificate is proved by a DNS record rather than by serving a file. A Cloudflare token scoped to DNS edit on just this one zone is enough; it is stored on the Pi and never sent back to this page.",
+      );
+      this._appendDivider();
+
+      this._appendTile({
+        icon: "science",
+        title: "Use the staging environment",
+        subtitle: "Certificates no browser trusts, and rate limits that forgive mistakes",
+        trailing: this._createSwitch(Boolean(state.staging), async (checked) => {
+          await save({ staging: checked });
+        }),
+      });
+      this._appendDescription(
+        "Worth one round before the real thing. Let's Encrypt counts failures against you on the live endpoint, and a mistyped token is a failure.",
+      );
+      this._appendDivider();
+
+      this._appendTile({
+        icon: "verified",
+        title: "Request a certificate",
+        subtitle: state.ready ? "Takes about a minute, mostly waiting for DNS" : state.problem || "Not configured yet",
+        trailing: this._createButton("Issue", !state.ready, async (setStatus) => {
+          setStatus("Issuing...");
+          try {
+            const message = await this.apiClient.issueCertificate();
+            setStatus(message || "Issued");
+          } catch (error) {
+            setStatus(String(error && error.message ? error.message : error));
+            return;
+          }
+          await this._renderActiveSection();
+        }),
+      });
     }
 
     async _renderDeviceSection(token) {
@@ -1020,6 +1135,62 @@
       label.appendChild(input);
       label.appendChild(slider);
       return label;
+    }
+
+    _createTextField(value, placeholder, onCommit, secret) {
+      const input = document.createElement("input");
+      input.className = "settings-text-field";
+      input.type = secret ? "password" : "text";
+      input.value = value || "";
+      input.placeholder = placeholder || "";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+
+      // Committed on blur or Enter rather than per keystroke: every commit is
+      // a write to disk, and a half-typed hostname is not worth storing.
+      let committed = input.value;
+      const commit = async () => {
+        if (input.value === committed) {
+          return;
+        }
+        committed = input.value;
+        input.disabled = true;
+        try {
+          await onCommit(input.value);
+        } finally {
+          input.disabled = false;
+        }
+      };
+
+      input.addEventListener("blur", commit);
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          input.blur();
+        }
+      });
+      return input;
+    }
+
+    _createButton(label, disabled, onClick) {
+      const wrapper = utils.createElement("div", "settings-button-wrapper", null);
+      const button = utils.createElement("button", "settings-button", label);
+      const status = utils.createElement("span", "settings-button-status", "");
+      button.disabled = Boolean(disabled);
+
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await onClick((text) => {
+            status.textContent = text;
+          });
+        } finally {
+          button.disabled = Boolean(disabled);
+        }
+      });
+
+      wrapper.appendChild(status);
+      wrapper.appendChild(button);
+      return wrapper;
     }
 
     _createTrailingText(text) {

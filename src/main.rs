@@ -7,6 +7,7 @@
 //! re-encoded as FLAC in fragmented MP4, and touch and GPS travel the other
 //! way as protocol messages.
 
+mod acme;
 mod annexb;
 mod audio;
 mod bridge;
@@ -120,47 +121,22 @@ async fn main() -> Result<(), String> {
     tokio::spawn(audio::run(state.clone(), encoder));
 
     let app = http::router(state.clone());
-    match cfg.tls.pair() {
-        Some((cert, key)) => {
-            // Loaded before the listener binds, so a bad path or an unreadable
-            // key is a startup error rather than a connection that fails later
-            // for reasons nobody can see from the car.
-            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
-                .await
-                .map_err(|e| {
-                    format!(
-                        "cannot load the certificate {} and key {}: {e}",
-                        cert.display(),
-                        key.display()
-                    )
-                })?;
-            log::info!("frontend available on https://{}/", cfg.listen);
-            let listen = cfg.listen;
-            tokio::spawn(async move {
-                if let Err(e) = axum_server::bind_rustls(listen, tls)
-                    .serve(app.into_make_service())
-                    .await
-                {
-                    log::error!("web server stopped: {e}");
-                }
-            });
+
+    let listener = tokio::net::TcpListener::bind(cfg.listen)
+        .await
+        .map_err(|e| format!("cannot bind {}: {e}", cfg.listen))?;
+    log::info!("frontend available on http://{}/", cfg.listen);
+
+    tokio::spawn({
+        let app = app.clone();
+        async move {
+            if let Err(e) = axum::serve(listener, app).await {
+                log::error!("web server stopped: {e}");
+            }
         }
-        None => {
-            let listener = tokio::net::TcpListener::bind(cfg.listen)
-                .await
-                .map_err(|e| format!("cannot bind {}: {e}", cfg.listen))?;
-            log::info!("frontend available on http://{}/", cfg.listen);
-            log::warn!(
-                "no tls, so the browser will refuse to share its location and the \
-                 phone will have no gps; see [tls] in the configuration"
-            );
-            tokio::spawn(async move {
-                if let Err(e) = axum::serve(listener, app).await {
-                    log::error!("web server stopped: {e}");
-                }
-            });
-        }
-    }
+    });
+
+    tokio::spawn(serve_https(cfg.clone(), state.clone(), app));
 
     let bluetooth = if cfg.wireless.enabled {
         match open_bluetooth().await {
@@ -248,6 +224,65 @@ async fn main() -> Result<(), String> {
 
         log::info!("waiting for the next phone");
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+}
+
+/// Serve https for as long as there is a certificate to serve it with.
+///
+/// Plain http is always up, because that is where a certificate gets
+/// configured in the first place and a head unit with no certificate yet still
+/// has to be usable. This waits for one to appear instead, which means the
+/// settings page can turn https on without the bridge being restarted, and a
+/// renewal three months later swaps the certificate under a running listener.
+async fn serve_https(cfg: Arc<Config>, state: Arc<AppState>, app: axum::Router) {
+    let mut updated = state.cert_updated.subscribe();
+    let mut serving: Option<axum_server::tls_rustls::RustlsConfig> = None;
+
+    if cfg.tls.pair().is_none() {
+        log::warn!(
+            "no certificate, so the browser will refuse to share its location and the \
+             phone will have no gps; set one up on the settings page"
+        );
+    }
+
+    loop {
+        if let Some((cert, key)) = cfg.tls.pair() {
+            match &serving {
+                // Already listening, so this is a renewal: swap the keys under
+                // the running listener, which existing connections survive.
+                Some(tls) => match tls.reload_from_pem_file(&cert, &key).await {
+                    Ok(()) => log::info!("reloaded the certificate from {}", cert.display()),
+                    Err(e) => log::error!("cannot reload {}: {e}", cert.display()),
+                },
+                None => {
+                    match axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key).await {
+                        Ok(tls) => {
+                            log::info!("frontend available on https://{}/", cfg.tls.listen);
+                            serving = Some(tls.clone());
+                            let listen = cfg.tls.listen;
+                            let app = app.clone();
+                            tokio::spawn(async move {
+                                if let Err(e) = axum_server::bind_rustls(listen, tls)
+                                    .serve(app.into_make_service())
+                                    .await
+                                {
+                                    log::error!("https server stopped: {e}");
+                                }
+                            });
+                        }
+                        Err(e) => log::error!(
+                            "cannot load the certificate {} and key {}: {e}",
+                            cert.display(),
+                            key.display()
+                        ),
+                    }
+                }
+            }
+        }
+
+        if updated.changed().await.is_err() {
+            return;
+        }
     }
 }
 

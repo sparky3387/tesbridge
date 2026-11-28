@@ -41,6 +41,51 @@ pub struct Settings {
     pub head_unit_ui_elements: Vec<String>,
     /// `auto`, `light` or `dark`. Session-fixed.
     pub theme: String,
+    /// What the certificate is issued for and with. Set once through the
+    /// settings page rather than configured, because a certificate belongs to
+    /// a deployment rather than to the software.
+    pub certificate: CertificateSettings,
+}
+
+/// Everything Let's Encrypt needs, none of it hardcoded.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CertificateSettings {
+    /// The name the certificate is for, and the name the car has to ask for.
+    /// Empty until configured.
+    pub hostname: String,
+    /// Contact address for expiry notices. Optional to Let's Encrypt and to
+    /// us.
+    pub email: String,
+    /// Which DNS API answers the challenge. Only `cloudflare` so far.
+    pub dns_provider: String,
+    /// The API credential for that provider. Never returned by the API, only
+    /// ever replaced.
+    pub dns_token: String,
+    /// Issue against Let's Encrypt's staging environment, whose certificates
+    /// no browser trusts but whose rate limits forgive a wrong token.
+    pub staging: bool,
+}
+
+impl CertificateSettings {
+    /// Whether there is enough here to attempt an issuance.
+    pub fn complete(&self) -> Result<(), String> {
+        if self.hostname.trim().is_empty() {
+            return Err("no hostname".to_string());
+        }
+        if !self.hostname.contains('.') {
+            return Err(format!("{} is not a fully qualified name", self.hostname));
+        }
+        if self.dns_provider != "cloudflare" {
+            return Err(format!(
+                "unsupported dns provider {:?}; only cloudflare so far",
+                self.dns_provider
+            ));
+        }
+        if self.dns_token.trim().is_empty() {
+            return Err("no dns api token".to_string());
+        }
+        Ok(())
+    }
 }
 
 impl Settings {
@@ -56,6 +101,10 @@ impl Settings {
             driver_position: cfg.head_unit.driver_position.clone(),
             head_unit_ui_elements: cfg.head_unit.head_unit_ui_elements.clone(),
             theme: cfg.head_unit.theme.clone(),
+            certificate: CertificateSettings {
+                dns_provider: "cloudflare".to_string(),
+                ..CertificateSettings::default()
+            },
         }
     }
 
@@ -98,6 +147,21 @@ impl Settings {
 
         if let Err(e) = std::fs::write(path, json) {
             log::error!("cannot write {}: {e}", path.display());
+            return;
+        }
+
+        // The file holds a DNS API credential, so it is not world readable.
+        // Set after the write rather than before: the contents are what need
+        // protecting, and a failure here is worth saying out loud.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+                log::error!(
+                    "cannot restrict permissions on {}, which holds a dns api token: {e}",
+                    path.display()
+                );
+            }
         }
     }
 
@@ -212,6 +276,7 @@ struct Stored {
     driver_position: Option<String>,
     head_unit_ui_elements: Option<Vec<String>>,
     theme: Option<String>,
+    certificate: Option<CertificateSettings>,
 }
 
 impl Stored {
@@ -229,6 +294,7 @@ impl Stored {
                 .head_unit_ui_elements
                 .unwrap_or(defaults.head_unit_ui_elements),
             theme: self.theme.unwrap_or(defaults.theme),
+            certificate: self.certificate.unwrap_or(defaults.certificate),
         };
         out.clamp();
         out

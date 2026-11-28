@@ -86,6 +86,31 @@
       return this._postJson(this.apiBaseUrl + "/headUnit", payload);
     }
 
+    // tesbridge: https for the frontend, which is what lets the browser share
+    // its location. The token is write-only, so the GET never returns it.
+    getCertificate() {
+      return this._fetchJson(this.apiBaseUrl + "/certificate");
+    }
+
+    setCertificate(payload) {
+      return this._postJson(this.apiBaseUrl + "/certificate", payload);
+    }
+
+    // Returns the server's own words on what happened, because an issuance
+    // can fail for a dozen reasons and every one of them is worth reading.
+    async issueCertificate() {
+      const response = await fetch(this.apiBaseUrl + "/certificate/issue", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      const text = (await response.text()).trim();
+      if (!response.ok) {
+        throw new Error(text || "HTTP " + response.status);
+      }
+      return text;
+    }
+
     setGpsState(value) {
       return this._postPlain(this.apiBaseUrl + "/gpsState", value);
     }

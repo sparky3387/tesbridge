@@ -235,6 +235,9 @@ pub struct AppState {
     pub restart_session: watch::Sender<u64>,
     /// Whether a phone is currently connected, for the frontend's banner.
     pub phone_connected: watch::Sender<bool>,
+    /// Bumped when a certificate has been issued or renewed, so the TLS
+    /// listener starts or reloads without the bridge being restarted.
+    pub cert_updated: watch::Sender<u64>,
     pub settings: RwLock<Settings>,
 }
 
@@ -259,6 +262,7 @@ impl AppState {
             display: RwLock::new(display),
             phone_connected: watch::channel(false).0,
             restart_session: watch::channel(0).0,
+            cert_updated: watch::channel(0).0,
             settings: RwLock::new(settings),
             cfg,
         })

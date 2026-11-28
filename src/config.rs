@@ -233,30 +233,63 @@ impl Default for HeadUnitConfig {
 /// Both files have to be named for TLS to be used, and the certificate has to
 /// be one the browser already trusts, which in a car means a real certificate
 /// for a real name rather than something self signed.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TlsConfig {
-    /// PEM certificate chain, leaf first.
+    /// PEM certificate chain, leaf first. Overrides the issued one.
     pub cert: Option<PathBuf>,
-    /// PEM private key, PKCS#8 or RSA.
+    /// PEM private key, PKCS#8 or RSA. Overrides the issued one.
     pub key: Option<PathBuf>,
+    /// Where a certificate issued through the settings page is written, and
+    /// where one is looked for when the two above are not set. So a deployment
+    /// that gets its certificate from Let's Encrypt never has to edit this
+    /// file at all.
+    pub dir: PathBuf,
+    /// Where https is served. Plain http stays on `listen` regardless, because
+    /// that is where the certificate gets configured in the first place.
+    pub listen: SocketAddr,
+}
+
+impl Default for TlsConfig {
+    fn default() -> Self {
+        Self {
+            cert: None,
+            key: None,
+            dir: PathBuf::from("/etc/tesbridge"),
+            listen: "0.0.0.0:443"
+                .parse()
+                .expect("valid default tls listen addr"),
+        }
+    }
 }
 
 impl TlsConfig {
-    /// The certificate and key, if both are configured and present.
+    /// The certificate and key to serve with, if there are any.
+    ///
+    /// An explicitly configured pair wins. Otherwise an issued one is used,
+    /// but only once both halves are actually on disk - during issuance they
+    /// appear one at a time, and half a pair is not worth restarting for.
     pub fn pair(&self) -> Option<(PathBuf, PathBuf)> {
         match (&self.cert, &self.key) {
-            (Some(cert), Some(key)) => Some((cert.clone(), key.clone())),
+            (Some(cert), Some(key)) => return Some((cert.clone(), key.clone())),
             (Some(_), None) => {
                 log::error!("[tls] names a cert but no key, so http is served instead");
-                None
+                return None;
             }
             (None, Some(_)) => {
                 log::error!("[tls] names a key but no cert, so http is served instead");
-                None
+                return None;
             }
-            (None, None) => None,
+            (None, None) => {}
         }
+
+        let (cert, key) = self.issued();
+        (cert.is_file() && key.is_file()).then_some((cert, key))
+    }
+
+    /// Where an issued certificate lives, whether or not it exists yet.
+    pub fn issued(&self) -> (PathBuf, PathBuf) {
+        (self.dir.join("fullchain.pem"), self.dir.join("privkey.pem"))
     }
 }
 
