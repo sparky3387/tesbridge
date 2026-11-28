@@ -98,6 +98,17 @@ without pinning `g_ether` randomises both ends every boot and the host's
 network profile stops matching. With them fixed the host's interface is always
 `enx020000000002`.
 
+The link is brought up by `tesbridge-usb0.service`, bound to the interface
+itself (`BindsTo=sys-subsystem-net-devices-usb0.device`), and NetworkManager is
+told to leave `usb0` alone. That split matters more than it looks. The obvious
+thing is to let NetworkManager hold the profile, but NM waits for carrier before
+activating, and on a USB gadget the carrier it waits for is asserted by the peer
+only once this end is already up - so NM is waiting on something its own
+activation would have caused. A host that power cycles a few times exhausts NM's
+autoconnect retries, and because this link *is* the way in, there is then no way
+to reach the machine to tell it to try again. `ip` in a oneshot unit has no
+retry counter and no opinion about carrier.
+
 Addressing is static on both ends and carries no gateway:
 
 | end | address |

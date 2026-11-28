@@ -71,21 +71,31 @@ fi
 
 # --- the gadget link ---------------------------------------------------------
 
-# usb0 only exists once the board has booted with the dwc2 overlay in
-# peripheral mode, but the profile can be created ahead of the interface and
-# NetworkManager will apply it when it appears.
+# Owned by a systemd unit rather than NetworkManager, because this link is the
+# only way in to a Pi whose wlan0 is an access point. NetworkManager waits for
+# carrier before activating a profile, and on a USB gadget the carrier it is
+# waiting for is asserted by the peer only once this end is up - so a host that
+# power cycles a few times exhausts NM's retries and leaves the machine
+# unreachable, with no way in to tell it to try again. Learned the hard way.
 say "usb gadget link on $USB_ADDR"
-if ! nmcli -t -f NAME connection show | grep -qx tesbridge-usb; then
-    nmcli connection add type ethernet ifname usb0 con-name tesbridge-usb
-fi
-nmcli connection modify tesbridge-usb \
-    connection.autoconnect yes \
-    ipv4.method manual \
-    ipv4.addresses "$USB_ADDR" \
-    ipv4.never-default yes \
-    ipv6.method ignore
-nmcli connection up tesbridge-usb 2>/dev/null \
-    || say "usb0 is not up yet; it will come up on the next boot"
+install -Dm644 "$SRC/nm-unmanage-usb0.conf" \
+    /etc/NetworkManager/conf.d/10-tesbridge-usb0.conf
+install -Dm644 "$SRC/tesbridge-usb0.service" \
+    /etc/systemd/system/tesbridge-usb0.service
+
+# The address is the unit's, so keep them in step if USB_ADDR is overridden.
+sed -i "s|ip addr replace [0-9./]*|ip addr replace $USB_ADDR|" \
+    /etc/systemd/system/tesbridge-usb0.service
+
+# Any older NetworkManager profile for the same interface has to go, or the two
+# fight over the address.
+nmcli connection delete tesbridge-usb 2>/dev/null || true
+
+systemctl daemon-reload
+systemctl enable tesbridge-usb0.service
+systemctl reload NetworkManager 2>/dev/null || true
+systemctl start tesbridge-usb0.service 2>/dev/null \
+    || say "usb0 does not exist yet; it will come up when the cable does"
 
 # --- start it ----------------------------------------------------------------
 

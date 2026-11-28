@@ -45,7 +45,8 @@ echo "stage: copying to $DEST"
 mkdir -p "$DEST"
 install -m755 "$BIN" "$DEST/tesbridge"
 install -m755 pi/install.sh pi/setup-ap.sh "$DEST/"
-install -m644 pi/tesbridge.service "$DEST/"
+install -m644 pi/tesbridge.service pi/tesbridge-usb0.service \
+    pi/nm-unmanage-usb0.conf "$DEST/"
 
 # Not overwritten, because the staged copy is where the access point's real
 # passphrase lives - it is deliberately not in the repository.

@@ -1,0 +1,24 @@
+[Unit]
+Description=Static address on the USB gadget link
+Documentation=https://github.com/sparky3387/tesbridge
+# Bound to the interface rather than to the network stack: the kernel creates
+# usb0 when the dwc2 gadget is enumerated, which can be well before or well
+# after anything else is ready.
+BindsTo=sys-subsystem-net-devices-usb0.device
+After=sys-subsystem-net-devices-usb0.device
+
+[Service]
+# Deliberately not NetworkManager. This link is the way in to a Pi whose wlan0
+# is an access point and which therefore has no other route, and NetworkManager
+# is the wrong tool for that: it waits for carrier before activating a profile,
+# and on a USB gadget the carrier it waits for is asserted by the peer only once
+# this end is already up. A few failures - a host that was power cycling, say -
+# and it stops retrying, leaving no way to reach the machine to tell it to try
+# again. `ip` has no opinions and no retry counter.
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/sbin/ip addr replace 10.55.0.1/24 dev usb0
+ExecStart=/sbin/ip link set usb0 up
+
+[Install]
+WantedBy=sys-subsystem-net-devices-usb0.device
