@@ -209,6 +209,11 @@ resolution. See `web/PATCHES.md`.
 
 ## Not implemented
 
+- **Wireless Android Auto end to end.** Everything the bridge sends is in
+  place and a phone pairs, but the phone will not open the Android Auto channel
+  until the head unit also holds an HFP connection, which neither tesbridge nor
+  `bluetooth-rust` can currently initiate. `pi/README.md` has the detail and the
+  one install that works around it. USB is unaffected.
 - **Microphone input**, so no voice commands. The channel is accepted (refusing
   it fails the whole session) but never fed; the frontend has no capture path.
 - **Keycodes**, so no steering wheel or hardware buttons. Touch is the whole

@@ -162,6 +162,45 @@ exactly why it is read from the kernel rather than typed. The script also sets
 `cloned-mac-address permanent`, so NetworkManager cannot randomise the address
 out from under a session that has already told the phone what to look for.
 
+## What wireless Android Auto needs beyond this
+
+A phone will not start wireless projection just because the head unit
+advertises the Android Auto service. Two further things have to be true, and
+both were found the hard way against a Pixel 8 that bonded over Bluetooth and
+then dropped the link without ever opening a channel:
+
+- **The service has to be on RFCOMM channel 8.** The phone connects there; it
+  does not go looking. `android-auto` registered the profile on channel 22,
+  which is fixed on its `fix-rfcomm-channel` branch.
+- **An HFP connection has to be established first.** Android Auto uses it to
+  tell a car from any other paired device:
+  [open-android-auto](https://github.com/mrmees/open-android-auto/blob/main/docs/wireless-bluetooth-setup.md)
+  puts it as "the Android Auto app requires an active HFP connection to the head
+  unit before it will initiate wireless AA setup". The symptom without it is
+  exact: `bluetoothctl connect` fails with
+  `br-connection-profile-unavailable`, because the phone offers
+  `Handsfree Audio Gateway (0000111f)` and the head unit offers nothing it can
+  pair that with.
+
+So the Pi needs an HFP implementation, which means one install:
+
+```sh
+sudo apt install pipewire wireplumber libspa-0.2-bluetooth
+sudo loginctl enable-linger tesbridge
+systemctl --user enable --now pipewire wireplumber
+```
+
+The lingering matters - the audio stack is a user service, and without it
+nothing starts on a Pi that has nobody logged in.
+
+It cannot come from tesbridge itself for now. In HFP the hands-free unit
+initiates and the phone is the audio gateway, so the head unit has to connect
+*out*, and `bluetooth-rust`'s Linux backend cannot: `linux.rs` sets
+`Role::Server` whenever a channel is given, and its only outbound `connect` is
+in the Windows backend. Adding client-role profiles and `ConnectProfile` there
+is the eventual fix, and would spare a car Pi from needing an audio stack it
+otherwise has no use for.
+
 **The onboard radio cannot usefully be an access point and a client at the same
 time.** The Broadcom chip in the Pi 5 nominally supports it, but AP+STA shares
 one channel and one antenna chain, and in practice the access point drops
