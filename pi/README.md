@@ -151,8 +151,8 @@ Bluetooth adapter:
 
 ```sh
 bluetoothctl --timeout 25 scan on
-bluetoothctl pair D8:3A:DD:CB:11:EA     # the head unit accepts automatically
-./pi/fake-phone.py D8:3A:DD:CB:11:EA
+bluetoothctl pair D8:3A:DD:00:11:22     # the head unit accepts automatically
+./pi/fake-phone.py D8:3A:DD:00:11:22
 ```
 
 It checks the things that are wrong in practice - that anything is listening at
@@ -162,7 +162,7 @@ is not a placeholder, and WPA2:
 
 ```
 socket info request: ip=10.42.0.1 port=5277
-network info: ssid='tesbridge' psk='...' bssid=D8:3A:DD:CB:11:E9 security=wpa2 ap=static
+network info: ssid='tesbridge' psk='...' bssid=D8:3A:DD:00:11:21 security=wpa2 ap=static
 
 the bluetooth half of the handshake is correct
 ```
@@ -198,7 +198,7 @@ out from under a session that has already told the phone what to look for.
 
 A phone will not start wireless projection just because the head unit
 advertises the Android Auto service. Two further things have to be true, and
-both were found the hard way against a Pixel 8 that bonded over Bluetooth and
+both were found the hard way against a phone that bonded over Bluetooth and
 then dropped the link without ever opening a channel:
 
 - **An HFP connection has to be established first.** Android Auto uses it to

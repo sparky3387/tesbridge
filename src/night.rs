@@ -135,7 +135,8 @@ pub fn describe(unix_seconds: i64) -> String {
 mod tests {
     use super::*;
 
-    /// Brisbane, where this is being driven.
+    /// A southern hemisphere city, so a summer evening here is a winter
+    /// morning in the tests below.
     const BRISBANE: (f64, f64) = (-27.47, 153.03);
 
     /// 2026-11-28 09:38 UTC, which is 19:38 local and well after sunset.

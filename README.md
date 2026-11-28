@@ -176,15 +176,16 @@ much when you change one.
 The display three take effect immediately that way - a density change is visible
 on the next frame.
 
-**Driver position is sent correctly and appears to do nothing.** Field 6 of
+**Driver position needs more than the field it is sent in.** Field 6 of
 `ServiceDiscoveryResponse` is a four valued enum - left, right, centre,
 unknown - rather than the boolean the crate modelled it as, which inverted its
-meaning; that is fixed, and the session log line at debug level says which
-value went out. A Pixel 8 still showed no difference between left and right
-across clean sessions at two densities, and showed none when its own driver
-seat setting was forced to the opposite side either. On that build the layout
-looks fixed, so this is kept for being the protocol's own field rather than
-because it is known to work.
+meaning. Sending it correctly still changed nothing, because Android Auto
+rewrites the reported position to right hand drive before its layout chooser
+ever sees it, under a pair of server side flags. The one documented escape is
+a blended ui config in the video configuration: a head unit that describes the
+window it draws into is taken as knowing its own car, and the rewrite is
+skipped. The bridge sends one with square corners, and the app rail, status
+bar and media card then follow the configured side.
 
 The theme and the hidden status bar elements travel in the video
 configuration's `UiConfig` instead, which is where current Android Auto puts
