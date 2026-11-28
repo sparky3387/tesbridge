@@ -88,6 +88,26 @@ struct Primer {
     sps: Option<Bytes>,
     pps: Option<Bytes>,
     keyframe: Option<Bytes>,
+    /// Every access unit published since that keyframe, in order.
+    ///
+    /// The keyframe on its own is not enough. The live frames a late joiner
+    /// receives next reference pictures built from the frames in between, so
+    /// priming with the keyframe alone decodes as a dark, ghosted version of
+    /// the screen until Android Auto happens to send another one - which it
+    /// does on its own schedule, sometimes tens of seconds later. Replaying
+    /// the tail closes that gap exactly.
+    since: Vec<Bytes>,
+    since_bytes: usize,
+    /// Set when the tail outgrew `MAX_TAIL` and was abandoned. The frames kept
+    /// are then no longer contiguous, so they cannot be replayed at all.
+    truncated: bool,
+}
+
+impl Primer {
+    /// Roughly a minute of the stream at the rate Android Auto actually sends.
+    /// Long enough to cover the gaps between its keyframes, small enough that
+    /// a phone which stops sending them cannot grow this without bound.
+    const MAX_TAIL: usize = 4 * 1024 * 1024;
 }
 
 impl VideoHub {
@@ -123,7 +143,7 @@ impl VideoHub {
             _ => {}
         });
 
-        if sps.is_some() || pps.is_some() || keyframe {
+        {
             let mut primer = self.primer.write().await;
             if let Some(sps) = sps {
                 primer.sps = Some(sps);
@@ -133,6 +153,23 @@ impl VideoHub {
             }
             if keyframe {
                 primer.keyframe = Some(data.clone());
+                primer.since.clear();
+                primer.since_bytes = 0;
+                primer.truncated = false;
+            } else if primer.keyframe.is_some() && !primer.truncated {
+                if primer.since_bytes + data.len() <= Primer::MAX_TAIL {
+                    primer.since_bytes += data.len();
+                    primer.since.push(data.clone());
+                } else {
+                    log::warn!(
+                        "no keyframe from the phone in {} bytes of video; \
+                         a browser joining now will see a smeared picture \
+                         until the next one",
+                        primer.since_bytes,
+                    );
+                    primer.since.clear();
+                    primer.truncated = true;
+                }
             }
         }
 
@@ -154,7 +191,8 @@ impl VideoHub {
         let mut out = Vec::with_capacity(
             keyframe.len()
                 + primer.sps.as_ref().map_or(0, |b| b.len())
-                + primer.pps.as_ref().map_or(0, |b| b.len()),
+                + primer.pps.as_ref().map_or(0, |b| b.len())
+                + primer.since_bytes,
         );
         // Harmless if the keyframe access unit repeats them: the decoder just
         // reconfigures with identical parameters.
@@ -165,6 +203,9 @@ impl VideoHub {
             out.extend_from_slice(pps);
         }
         out.extend_from_slice(keyframe);
+        for frame in &primer.since {
+            out.extend_from_slice(frame);
+        }
         Some(Bytes::from(out))
     }
 
