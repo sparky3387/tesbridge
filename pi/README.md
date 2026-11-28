@@ -186,12 +186,37 @@ So the Pi needs an HFP implementation, which means one install:
 
 ```sh
 sudo apt install pipewire wireplumber libspa-0.2-bluetooth
-sudo loginctl enable-linger tesbridge
-systemctl --user enable --now pipewire wireplumber
 ```
 
-The lingering matters - the audio stack is a user service, and without it
-nothing starts on a Pi that has nobody logged in.
+`install.sh` does the rest, and two parts of it are not obvious.
+
+The audio stack is a *user* service, so it needs `loginctl enable-linger` to
+start on a machine nobody logs in to. And even lingering it stays silent,
+because WirePlumber gates its Bluetooth monitor on having a seat:
+`bluez.lua` starts the monitor only when logind reports the session `active`,
+and both ssh logins and lingering sessions report `online`. A head unit never
+has a seat, so the monitor never starts. `wireplumber-headless.conf` turns that
+gate off:
+
+```
+wireplumber.profiles = {
+  main = {
+    monitor.bluez.seat-monitoring = disabled
+  }
+}
+```
+
+The difference is visible in `bluetoothctl show`. Before, the adapter offers
+only AVRCP and the Android Auto service. After, it offers what a phone is
+looking for:
+
+```
+Handsfree               (0000111e)
+Handsfree Audio Gateway (0000111f)
+Audio Sink              (0000110b)
+Audio Source            (0000110a)
+Class: 0x006c0408   (was 0x00400408)
+```
 
 It cannot come from tesbridge itself for now. In HFP the hands-free unit
 initiates and the phone is the audio gateway, so the head unit has to connect

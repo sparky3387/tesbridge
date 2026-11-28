@@ -97,6 +97,30 @@ systemctl reload NetworkManager 2>/dev/null || true
 systemctl start tesbridge-usb0.service 2>/dev/null \
     || say "usb0 does not exist yet; it will come up when the cable does"
 
+# --- bluetooth audio, which wireless Android Auto depends on -----------------
+
+# Not for the audio. Android Auto carries its own, but it will not start
+# wireless projection unless the head unit holds an HFP connection, and HFP on
+# Linux comes from the audio stack. Without it BlueZ advertises nothing a phone
+# can connect to and the handshake never begins.
+install -Dm644 "$SRC/wireplumber-headless.conf" \
+    /etc/wireplumber/wireplumber.conf.d/50-headless-bluetooth.conf
+
+if [ -x /usr/bin/wireplumber ]; then
+    say "enabling bluetooth audio for the head unit"
+    # The audio stack is a user service, so it needs lingering to start on a
+    # machine nobody logs in to.
+    loginctl enable-linger "${TESBRIDGE_USER:-tesbridge}" || true
+    runuser -u "${TESBRIDGE_USER:-tesbridge}" -- \
+        systemctl --user enable --now pipewire wireplumber 2>/dev/null \
+        || say "start pipewire and wireplumber as ${TESBRIDGE_USER:-tesbridge} to finish this"
+else
+    say "pipewire is not installed, so there is no HFP and wireless Android"
+    say "Auto will not start. With the Pi online once:"
+    say "  apt install pipewire wireplumber libspa-0.2-bluetooth"
+    say "then re-run this script. USB Android Auto is unaffected."
+fi
+
 # --- start it ----------------------------------------------------------------
 
 say "enabling the service"
