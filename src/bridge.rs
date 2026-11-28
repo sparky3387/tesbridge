@@ -14,6 +14,7 @@ use android_auto::{
     AndroidAutoVideoChannelTrait, AndroidAutoWiredTrait, AndroidAutoWirelessTrait,
     AudioChannelType, BluetoothInformation, DisplayInsets, InputConfiguration, NetworkInformation,
     SendableAndroidAutoMessage, SensorInformation, UiConfiguration, VideoConfiguration, Wifi,
+    WindowCornerRadii,
 };
 use bluetooth_rust::BluetoothAdapterTrait;
 use bytes::Bytes;
@@ -99,6 +100,10 @@ impl Bridge {
                         content_insets: cfg.video.content_insets.to_crate(),
                         head_unit_ui_elements: settings.ui_elements(),
                         theme: settings.theme_enum(),
+                        // The browser gives us square corners, but saying so
+                        // is what makes the phone believe the driver position
+                        // we report rather than assuming right hand drive.
+                        blended_ui: Some(WindowCornerRadii::default()),
                     },
                 },
                 sensors: SensorInformation {
