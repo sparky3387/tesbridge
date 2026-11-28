@@ -50,8 +50,9 @@ rustls-webpki = { git = "https://github.com/uglyoldbob/webpki", rev = "94030fb9f
 
 # TEMPORARY, and the reason `nix build` will not reproduce right now: a local
 # checkout of the pinned revision, on a `tesbridge-fixes` branch that merges
-# four changes found while testing against a real phone. Each sits on its own
-# branch off upstream master so it can be offered as a separate pull request:
+# six changes found while testing against a real phone and building for the Pi.
+# Each sits on its own branch off upstream master so it can be offered as a
+# separate pull request:
 #
 #   fix-audio-ack        the audio channels acknowledge media indications,
 #                        without which the phone stops after `max_unacked`
@@ -60,9 +61,15 @@ rustls-webpki = { git = "https://github.com/uglyoldbob/webpki", rev = "94030fb9f
 #                        enum, not a bool, so the old field inverted its own
 #                        meaning
 #   fix-resolution-enum  the video resolution values past 1440p were off by one
+#   fix-aws-lc-bindgen   aws-lc-rs is asked for with the bindgen feature, which
+#                        makes libclang a hard build requirement instead of
+#                        using the bindings aws-lc-sys already ships
 #   feat-ui-config       the video configuration carries margins, content
 #                        insets, a theme and the status bar elements the head
 #                        unit draws for itself, replacing the dead hide_clock
+#   feat-fuel-types      the sensor channel declares the vehicle's fuel types
+#                        and charging connectors, which is what lets navigation
+#                        route via compatible chargers
 #
 # Replace with an upstream revision or a pinned fork once they land.
 [patch."https://github.com/uglyoldbob/android-auto.git"]
