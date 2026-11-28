@@ -42,6 +42,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/headUnit", post(head_unit))
         .route("/api/certificate", get(certificate).post(post_certificate))
         .route("/api/certificate/issue", post(issue_certificate))
+        .route("/api/certificate/reload", post(reload_certificate))
         // Accepted so the settings UI works, but nothing here manages the
         // access point or any offline mode.
         .route("/api/softApBand", post(ignored))
@@ -304,6 +305,13 @@ async fn issue_certificate(State(state): State<Arc<AppState>>) -> impl IntoRespo
     }
 
     let dir = state.cfg.tls.dir.clone();
+    // Where acme.sh should knock after every future renewal. Taken from the
+    // configured http address rather than assumed, and aimed at the loopback
+    // because the renewal runs on this machine.
+    let reload_url = format!(
+        "http://127.0.0.1:{}/api/certificate/reload",
+        state.cfg.listen.port()
+    );
     log::info!(
         "requesting a {} certificate for {}",
         if certificate.staging {
@@ -314,7 +322,7 @@ async fn issue_certificate(State(state): State<Arc<AppState>>) -> impl IntoRespo
         certificate.hostname,
     );
 
-    match crate::acme::issue(&certificate, &dir).await {
+    match crate::acme::issue(&certificate, &dir, &reload_url).await {
         Ok(_) => {
             // Tells the listener to pick it up. Starting or reloading TLS is
             // not this handler's job - it is still answering over http, quite
@@ -334,6 +342,19 @@ async fn issue_certificate(State(state): State<Arc<AppState>>) -> impl IntoRespo
             (StatusCode::BAD_GATEWAY, e)
         }
     }
+}
+
+/// Re-read the certificate from disk.
+///
+/// This is what acme.sh is told to call when it renews, instead of restarting
+/// the service: the listener swaps the keys without dropping connections, so a
+/// renewal cannot interrupt a phone session. It takes no arguments and reveals
+/// nothing - the worst a caller can do is make the bridge read two files it
+/// already trusts.
+async fn reload_certificate(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    state.cert_updated.send_modify(|n| *n += 1);
+    log::info!("asked to reload the certificate");
+    (StatusCode::OK, "reloading")
 }
 
 async fn device_info(State(state): State<Arc<AppState>>) -> impl IntoResponse {

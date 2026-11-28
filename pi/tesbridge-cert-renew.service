@@ -1,0 +1,16 @@
+[Unit]
+Description=Renew the tesbridge certificate
+Documentation=https://github.com/sparky3387/tesbridge
+# Needs a route to the internet, which a Pi in a car does not have. That is why
+# the timer is Persistent: this runs whenever the Pi next has one.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# acme.sh keeps its account key, the DNS credential and each certificate's
+# renewal date here, so it needs no arguments and no secrets of its own.
+Environment=LE_WORKING_DIR=/var/lib/tesbridge/acme
+ExecStart=/usr/bin/acme.sh --cron --home /var/lib/tesbridge/acme
+# Nothing due is the normal outcome and not a failure.
+SuccessExitStatus=0

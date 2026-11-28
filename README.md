@@ -243,6 +243,28 @@ Three details that are easy to get wrong:
 Issue against the staging environment first. Let's Encrypt counts failures
 against the live endpoint, and a mistyped token is a failure.
 
+Three things learned getting this working against a real zone:
+
+- **The Issue button always issues.** Left alone acme.sh declines with "Domains
+  not changed, skipping", which is right for the renewal timer and wrong for a
+  button: moving from staging to a real certificate does not change the name,
+  only the authority signing for it. Let's Encrypt allows a handful of
+  duplicates per name per week, so deliberate presses are affordable.
+- **Renewal must not restart the bridge.** acme.sh runs its reload command
+  during installation, so a reload command that restarts the service kills the
+  process waiting on acme.sh - and months later would drop a phone session to
+  install a certificate the listener can swap without interrupting anything.
+  It calls `/api/certificate/reload` on the loopback instead.
+- **The dnsmasq entry needs the access point to restart.** NetworkManager reads
+  that directory when it spawns dnsmasq, so a freshly set hostname resolves
+  only after the access point next comes up. Until then the Pi forwards the
+  query upstream and answers with whatever the public record says.
+
+Renewal is a daily systemd timer running `acme.sh --cron`, which no-ops until
+thirty days before expiry. It is `Persistent=true` on purpose: a head unit
+spends most of its life powered off or with no uplink, so a missed run is
+caught up the next time the Pi has one rather than waiting for tomorrow.
+
 ## Not implemented
 
 - **Wireless Android Auto end to end.** Everything the bridge sends is in

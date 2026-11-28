@@ -88,7 +88,11 @@ async fn run(acme: &Path, args: &[&str], settings: &CertificateSettings) -> Resu
 /// Safe to call again: acme.sh keeps its own state and will not re-issue a
 /// certificate that is still fresh, so a repeated press of the button in the
 /// settings page costs nothing and does not spend a rate limit.
-pub async fn issue(settings: &CertificateSettings, dir: &Path) -> Result<Issued, String> {
+pub async fn issue(
+    settings: &CertificateSettings,
+    dir: &Path,
+    reload_url: &str,
+) -> Result<Issued, String> {
     settings.complete()?;
     let acme = acme_sh()?;
 
@@ -106,7 +110,7 @@ pub async fn issue(settings: &CertificateSettings, dir: &Path) -> Result<Issued,
     };
 
     let mut args: Vec<&str> = vec![
-        "--issue", "--dns", "dns_cf", "-d", hostname, "--server", server,
+        "--issue", "--dns", "dns_cf", "-d", hostname, "--server", server, "--force",
     ];
     let email = settings.email.trim();
     if !email.is_empty() {
@@ -122,6 +126,13 @@ pub async fn issue(settings: &CertificateSettings, dir: &Path) -> Result<Issued,
     // install-cert is what puts the files where we want them and records the
     // reload command for every future renewal, so this has to run even when
     // the certificate itself was already present.
+    //
+    // The reload command asks the bridge to re-read the files, and emphatically
+    // does not restart it. install-cert runs the command there and then, so
+    // restarting here would kill the very process waiting on acme.sh - and on
+    // a renewal months later it would drop a phone session to install a
+    // certificate the listener can swap without interrupting anything.
+    let reload = format!("curl -sS -m 10 -X POST {reload_url}");
     let install = [
         "--install-cert",
         "-d",
@@ -131,7 +142,7 @@ pub async fn issue(settings: &CertificateSettings, dir: &Path) -> Result<Issued,
         "--key-file",
         key.to_str().ok_or("key path is not utf-8")?,
         "--reloadcmd",
-        "systemctl restart tesbridge",
+        &reload,
     ];
     run(&acme, &install, settings).await?;
 
@@ -166,9 +177,16 @@ pub fn publish_hostname(hostname: &str, address: &str) -> Result<bool, String> {
     }
 
     let path = dir.join("50-tesbridge.conf");
-    let wanted = format!(
-        "# Written by tesbridge. The car has no route to the internet, so the\n         # access point has to answer for the head unit's own name itself.\n         address=/{hostname}/{address}\n"
-    );
+    // Built line by line rather than as one literal with continuations:
+    // rustfmt collapses those and keeps the source indentation, which ends up
+    // in the file.
+    let wanted = [
+        "# Written by tesbridge. The car has no route to the internet, so the",
+        "# access point has to answer for the head unit's own name itself.",
+        &format!("address=/{hostname}/{address}"),
+        "",
+    ]
+    .join("\n");
 
     if std::fs::read_to_string(&path).is_ok_and(|existing| existing == wanted) {
         return Ok(false);

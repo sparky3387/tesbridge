@@ -128,6 +128,12 @@ chmod 700 /var/lib/tesbridge/acme
 
 if [ -x /usr/bin/acme.sh ] || [ -x /usr/local/bin/acme.sh ]; then
     say "acme.sh is present, so the settings page can issue a certificate"
+    install -Dm644 "$SRC/tesbridge-cert-renew.service" \
+        /etc/systemd/system/tesbridge-cert-renew.service
+    install -Dm644 "$SRC/tesbridge-cert-renew.timer" \
+        /etc/systemd/system/tesbridge-cert-renew.timer
+    systemctl daemon-reload
+    systemctl enable --now tesbridge-cert-renew.timer
 else
     say "acme.sh is not installed, so https cannot be set up and the browser"
     say "will not share its location, leaving the phone without gps. With the"

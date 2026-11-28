@@ -1,0 +1,15 @@
+[Unit]
+Description=Renew the tesbridge certificate daily
+
+[Timer]
+OnCalendar=daily
+# Let's Encrypt asks that renewals be spread out rather than landing on the
+# hour, and nothing here is time critical: acme.sh renews 30 days early.
+RandomizedDelaySec=4h
+# The point of this one. A head unit spends most of its life powered off or
+# with no uplink, so a missed run has to be caught up at the next opportunity
+# rather than waiting for tomorrow's.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
