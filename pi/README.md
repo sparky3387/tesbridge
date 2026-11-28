@@ -140,6 +140,38 @@ The serial console is enabled too (`console=serial0,115200`, already in
 `cmdline.txt`), so a USB-UART adapter on pins 8, 10 and 14 is a second way in
 that does not depend on anything booting correctly.
 
+## Testing it without a phone
+
+Android Auto cannot be emulated - it wants Google's app on real hardware with a
+real radio, and neither the Android emulator's virtual Bluetooth nor any USB
+emulation substitutes. But the Bluetooth half of the handshake is a small
+protobuf conversation over RFCOMM, and that is where a head unit gets it wrong,
+so `fake-phone.py` plays the phone's side from any Linux machine with a
+Bluetooth adapter:
+
+```sh
+bluetoothctl --timeout 25 scan on
+bluetoothctl pair D8:3A:DD:CB:11:EA     # the head unit accepts automatically
+./pi/fake-phone.py D8:3A:DD:CB:11:EA
+```
+
+It checks the things that are wrong in practice - that anything is listening at
+all, that the head unit opens with a socket info request carrying a real
+address and port, and that it answers with an SSID, a passphrase, a BSSID that
+is not a placeholder, and WPA2:
+
+```
+socket info request: ip=10.42.0.1 port=5277
+network info: ssid='tesbridge' psk='...' bssid=D8:3A:DD:CB:11:E9 security=wpa2 ap=static
+
+the bluetooth half of the handshake is correct
+```
+
+What it cannot tell you is whether a real phone will *choose* to start
+projection, since that depends on the HFP connection and on Android's own
+judgement about what counts as a car. It tells you the head unit is not the
+reason if it does not.
+
 ## The access point
 
 `install.sh` calls `setup-ap.sh` to create it, and it can also be run on its
@@ -169,9 +201,6 @@ advertises the Android Auto service. Two further things have to be true, and
 both were found the hard way against a Pixel 8 that bonded over Bluetooth and
 then dropped the link without ever opening a channel:
 
-- **The service has to be on RFCOMM channel 8.** The phone connects there; it
-  does not go looking. `android-auto` registered the profile on channel 22,
-  which is fixed on its `fix-rfcomm-channel` branch.
 - **An HFP connection has to be established first.** Android Auto uses it to
   tell a car from any other paired device:
   [open-android-auto](https://github.com/mrmees/open-android-auto/blob/main/docs/wireless-bluetooth-setup.md)
@@ -205,6 +234,14 @@ wireplumber.profiles = {
   }
 }
 ```
+
+One trap comes with it. HFP takes RFCOMM channels - on this Pi the hands-free
+unit lands on 7 and gateways on 8 and 13 - so the Android Auto profile has to
+ask for a channel none of them has claimed. Ask for an occupied one and BlueZ
+reports the registration as successful and then listens nowhere, which looks
+exactly like a phone that will not connect. `fix-rfcomm-channel` exists to keep
+it clear of them; a channel pinned to 8 on the strength of one document being
+observed to use it is how this was found.
 
 The difference is visible in `bluetoothctl show`. Before, the adapter offers
 only AVRCP and the Android Auto service. After, it offers what a phone is
