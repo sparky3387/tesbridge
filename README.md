@@ -137,8 +137,8 @@ worth tuning.
   nothing server side applies it.
 - **The soft AP settings specifically.** The frontend offers a band and channel,
   and the bridge does not run the access point, so those are still discarded.
-  They matter - wireless Android Auto needs 5 GHz - so this is the next thing
-  worth wiring up.
+  They matter - wireless Android Auto needs 5 GHz - so the access point is set
+  up alongside rather than through the bridge: see `pi/`.
 
 ## Settings
 
