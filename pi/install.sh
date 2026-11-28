@@ -123,6 +123,22 @@ systemctl start tesbridge-usb0.service 2>/dev/null \
 install -Dm644 "$SRC/wireplumber-headless.conf" \
     /etc/wireplumber/wireplumber.conf.d/50-headless-bluetooth.conf
 
+# BlueZ will not complete a pairing it has nobody to ask about, and a head
+# unit has nobody: every pairing that has ever worked here worked because
+# someone had bluetoothctl open, which registers an agent while it runs. In a
+# car there is no such person, and the phone sees a head unit that refuses to
+# pair.
+if [ -x /usr/bin/bt-agent ]; then
+    install -Dm644 "$SRC/tesbridge-btagent.service" \
+        /etc/systemd/system/tesbridge-btagent.service
+    systemctl daemon-reload
+    systemctl enable --now tesbridge-btagent.service
+else
+    say "bluez-tools is not installed, so nothing will answer a pairing"
+    say "request and no new phone can be paired. With the Pi online once:"
+    say "  apt install bluez-tools"
+fi
+
 if [ -x /usr/bin/wireplumber ]; then
     say "enabling bluetooth audio for the head unit"
     # The audio stack is a user service, so it needs lingering to start on a

@@ -252,7 +252,7 @@ install_into_image() {
     chroot "$root" /bin/sh -c '
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq >/dev/null 2>&1
-        apt-get install -y -qq --no-install-recommends '"${PACKAGES:-overlayroot acme.sh pipewire wireplumber libspa-0.2-bluetooth}"' >/dev/null 2>&1
+        apt-get install -y -qq --no-install-recommends '"${PACKAGES:-overlayroot acme.sh pipewire wireplumber libspa-0.2-bluetooth bluez-tools}"' >/dev/null 2>&1
         apt-get clean
     ' || { say "WARNING - the install inside the image failed"; }
 
@@ -291,7 +291,7 @@ else
     if apt-get install -y -qq --download-only --no-install-recommends \
         ${PACKAGES:-overlayroot cryptsetup:arm64 cryptsetup-bin:arm64 acme.sh \
             pipewire:arm64 pipewire-bin:arm64 wireplumber:arm64 \
-            libspa-0.2-bluetooth:arm64} >/dev/null 2>&1; then
+            libspa-0.2-bluetooth:arm64 bluez-tools:arm64} >/dev/null 2>&1; then
         # Only what the Pi can actually install. apt resolves part of the
         # graph for this machine on the way past, and an amd64 deb on an
         # arm64 Pi is 30MB of card and a line of noise in the install log.

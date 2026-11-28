@@ -236,6 +236,16 @@ advertises the Android Auto service. Two further things have to be true, and
 both were found the hard way against a phone that bonded over Bluetooth and
 then dropped the link without ever opening a channel:
 
+- **Something has to answer the pairing request.** BlueZ will not complete a
+  pairing it has nobody to ask about: with no agent registered it logs
+  `No agent available for request type 2` and `device_confirm_passkey:
+  Operation not permitted`, and the phone sees the link drop the moment it
+  tries. Every pairing that worked here worked because someone had
+  `bluetoothctl` open at the time, which registers an agent while it runs and
+  takes it away when it exits - a detail that is invisible until the first
+  time you pair a phone from the driver's seat. `tesbridge-btagent.service`
+  runs `bt-agent --capability=NoInputNoOutput`, which is the honest
+  description of a device with neither, and makes it a Just Works pairing.
 - **An HFP connection has to be established first.** Android Auto uses it to
   tell a car from any other paired device:
   [open-android-auto](https://github.com/mrmees/open-android-auto/blob/main/docs/wireless-bluetooth-setup.md)

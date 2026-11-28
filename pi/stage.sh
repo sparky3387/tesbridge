@@ -58,6 +58,7 @@ install -m755 "$BIN" "$DEST/tesbridge"
 install -m755 pi/install.sh pi/setup-ap.sh pi/setup-overlay.sh "$DEST/"
 install -m644 pi/persist-paths "$DEST/"
 install -m644 pi/tesbridge.service pi/tesbridge-usb0.service \
+    pi/tesbridge-btagent.service \
     pi/nm-unmanage-usb0.conf pi/wireplumber-headless.conf \
     pi/tesbridge-cert-renew.service pi/tesbridge-cert-renew.timer "$DEST/"
 

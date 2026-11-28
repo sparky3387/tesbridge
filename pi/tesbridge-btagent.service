@@ -1,0 +1,25 @@
+[Unit]
+Description=Accept Bluetooth pairing on behalf of the head unit
+Documentation=https://github.com/sparky3387/tesbridge
+After=bluetooth.service
+Requires=bluetooth.service
+
+[Service]
+# BlueZ refuses a pairing it has nobody to ask about, and a head unit has
+# nobody to ask: no screen, no keyboard, and a driver who expects the car to
+# behave like every other car. Without an agent the phone's request is
+# answered with "Operation not permitted" and the link drops - which looks
+# from the phone exactly like a head unit that will not pair.
+#
+# Every pairing that has worked here worked because someone had bluetoothctl
+# open at the time: it registers an agent while it runs and takes it away
+# when it exits. bt-agent is the same thing without the person.
+#
+# NoInputNoOutput is the honest capability for a device with neither, and it
+# makes the phone's request a Just Works pairing with nothing to confirm.
+ExecStart=/usr/bin/bt-agent --capability=NoInputNoOutput
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
