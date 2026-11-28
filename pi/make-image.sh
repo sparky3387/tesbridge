@@ -216,7 +216,58 @@ fi
 image_release=$(awk -F= '/^VERSION_CODENAME/ {print $2}' "$root/etc/os-release")
 here_release=$(awk -F= '/^VERSION_CODENAME/ {print $2}' /etc/os-release)
 
-if [ "$image_release" != "$here_release" ]; then
+# Installing them into the image is better than leaving debs for the first
+# boot to unpack: the packages arrive configured, by the image's own apt
+# against Raspberry Pi's own archive, and the first boot has that much less
+# to go wrong at. It needs an aarch64 interpreter registered with the kernel,
+# which a privileged container can do and an ordinary one cannot.
+install_into_image() {
+    command -v qemu-aarch64-static >/dev/null 2>&1 ||
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-user-static >/dev/null 2>&1 ||
+        return 1
+
+    mountpoint -q /proc/sys/fs/binfmt_misc ||
+        mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null ||
+        return 1
+
+    # The F flag has the kernel open the interpreter now and hold it, so it
+    # keeps working inside the chroot where that path does not exist.
+    if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64-tesbridge ]; then
+        printf ':qemu-aarch64-tesbridge:M::\\x7fELF\\x02\\x01\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\xb7\\x00:\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\x00\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xfe\\xff\\xff\\xff:%s:F' \
+            "$(command -v qemu-aarch64-static)" > /proc/sys/fs/binfmt_misc/register 2>/dev/null || return 1
+        registered=yes
+    fi
+
+    mount --bind /dev "$root/dev"
+    mount --bind /dev/pts "$root/dev/pts" 2>/dev/null || true
+    mount -t proc proc "$root/proc"
+    mount -t sysfs sys "$root/sys"
+    # The initramfs hook copies what it builds here, which is also where the
+    # overlay's kernel command line lives.
+    mount --bind "$boot" "$root/boot/firmware"
+    cp /etc/resolv.conf "$root/etc/resolv.conf.tesbridge" 2>/dev/null || true
+    mv "$root/etc/resolv.conf" "$root/etc/resolv.conf.image" 2>/dev/null || true
+    cp /etc/resolv.conf "$root/etc/resolv.conf"
+
+    chroot "$root" /bin/sh -c '
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq >/dev/null 2>&1
+        apt-get install -y -qq --no-install-recommends '"${PACKAGES:-overlayroot acme.sh pipewire wireplumber libspa-0.2-bluetooth}"' >/dev/null 2>&1
+        apt-get clean
+    ' || { say "WARNING - the install inside the image failed"; }
+
+    rm -f "$root/etc/resolv.conf"
+    mv "$root/etc/resolv.conf.image" "$root/etc/resolv.conf" 2>/dev/null || true
+    umount "$root/boot/firmware" "$root/sys" "$root/proc" \
+        "$root/dev/pts" "$root/dev" 2>/dev/null || true
+    [ "${registered:-}" = yes ] &&
+        echo -1 > /proc/sys/fs/binfmt_misc/qemu-aarch64-tesbridge 2>/dev/null
+    return 0
+}
+
+if install_into_image; then
+    say "packages installed inside the image"
+elif [ "$image_release" != "$here_release" ]; then
     say "WARNING: the image is Debian $image_release and this container is $here_release,"
     say "         so the packages below are being left out. Run this in"
     say "         debian:$image_release-slim to have them staged."
