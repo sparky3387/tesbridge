@@ -8,13 +8,17 @@
 # everything tesbridge keeps would be discarded at the next boot along with
 # the damage.
 #
-# So this does the two halves in the order that is safe: move the certificate,
-# the configuration and the stored settings onto a filesystem of their own,
-# and only then turn the overlay on. It refuses to turn it on otherwise.
+# So this does the two halves in the order that is safe: move everything in
+# persist-paths onto a filesystem of its own - the configuration and the
+# certificate, but also the Bluetooth bonds and the lingering that runs the
+# audio stack, because a head unit that forgets those is a head unit a phone
+# pairs with and immediately drops - and only then turn the overlay on. It
+# refuses to turn it on otherwise.
 #
 #   sudo DATA_DEV=/dev/sda1 FORMAT=1 ./pi/setup-overlay.sh   # first time
 #   sudo ./pi/setup-overlay.sh                               # report only
 #   sudo ./pi/setup-overlay.sh --on                          # with data moved
+#   sudo ./pi/setup-overlay.sh --persist                     # bind what must survive
 #   sudo ./pi/setup-overlay.sh --off                         # card writable
 #
 # A USB stick or SSD is the usual device. A second partition on the card works
@@ -27,10 +31,19 @@ LABEL="${LABEL:-tesbridge-data}"
 CONF_DIR=/etc/tesbridge
 STATE_DIR=/var/lib/tesbridge
 CMDLINE=/boot/firmware/cmdline.txt
+# Beside this script on the card, or beside it in the repository.
+PATHS="${PATHS:-$(dirname "$0")/persist-paths}"
+
+# The directories that have to survive a reboot, as <subdirectory>:<target>.
+persisted() {
+    [ -f "$PATHS" ] || return 0
+    sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$PATHS"
+}
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
 
 say() { echo "tesbridge-overlay: $*"; }
+die() { echo "tesbridge-overlay: $*" >&2; exit 1; }
 
 # raspi-config reports these as the exit status of a grep, so zero means on.
 overlay_now() { [ "$(raspi-config nonint get_overlay_now)" = 0 ]; }
@@ -62,6 +75,10 @@ status() {
         overlay_now && say "WARNING: with the overlay on, every change to them is discarded"
     fi
     mountpoint -q "$MOUNT" && say "data filesystem mounted at $MOUNT"
+    persisted | while IFS=: read -r sub target; do
+        mountpoint -q "$target" ||
+            say "WARNING: $target is not persisted; run --persist"
+    done
     exit 0
 }
 
@@ -84,36 +101,70 @@ move_data() {
     mountpoint -q "$MOUNT" || mount "$device" "$MOUNT"
     mkdir -p "$MOUNT/config" "$MOUNT/state"
 
-    # Only the first run copies: a second run would overwrite the live data
-    # with whatever the root filesystem still has underneath the bind mount.
-    for pair in "$CONF_DIR:$MOUNT/config" "$STATE_DIR:$MOUNT/state"; do
-        from=${pair%%:*}
-        to=${pair#*:}
-        if [ -d "$from" ] && [ -z "$(ls -A "$to" 2>/dev/null)" ]; then
-            say "copying $from to $to"
-            cp -a "$from/." "$to/"
-        fi
-    done
-
-    # noatime because neither directory cares when it was last read, and the
-    # write it saves is a write to a card in a car.
+    # noatime because none of this cares when it was last read, and the write
+    # it saves is a write to a card in a car.
     fstab_add "UUID=$uuid $MOUNT ext4 defaults,noatime,nofail 0 2"
-    fstab_add "$MOUNT/config $CONF_DIR none bind,nofail 0 0"
-    fstab_add "$MOUNT/state $STATE_DIR none bind,nofail 0 0"
+
+    persisted | while IFS=: read -r sub target; do
+        mkdir -p "$MOUNT/$sub"
+        # Only the first run copies: a second would overwrite the live data
+        # with whatever the root filesystem still has underneath the bind.
+        if [ -d "$target" ] && [ -z "$(ls -A "$MOUNT/$sub" 2>/dev/null)" ]; then
+            say "copying $target to $MOUNT/$sub"
+            # -a, because NetworkManager refuses a world readable profile and
+            # bluetooth refuses a world readable bond.
+            cp -a "$target/." "$MOUNT/$sub/" 2>/dev/null || true
+            [ -d "$target" ] && chmod --reference="$target" "$MOUNT/$sub"
+        fi
+        mkdir -p "$target"
+        fstab_add "$MOUNT/$sub $target none bind,nofail 0 0"
+    done
 
     systemctl daemon-reload
     mount -a
 }
 
+# fstab is on the root filesystem, which is read-only once the overlay is on,
+# and a write that lands on the overlay instead is a line that disappears at
+# the next boot - taking the mount it describes with it. So when the overlay
+# is up, the line goes through the chroot that mounts the real root.
 fstab_add() {
     line="$1"
     target=$(echo "$line" | awk '{print $2}')
-    if grep -qE "^[^#]*[[:space:]]$target[[:space:]]" /etc/fstab; then
-        say "fstab already mounts $target"
+    real=/etc/fstab
+    overlay_now && real=/media/root-ro/etc/fstab
+
+    if grep -qE "^[^#]*[[:space:]]$target[[:space:]]" "$real"; then
         return 0
     fi
     say "adding $target to fstab"
-    printf '%s\n' "$line" >> /etc/fstab
+    if overlay_now; then
+        overlayroot-chroot sh -c "printf '%s\n' '$line' >> /etc/fstab"
+    else
+        printf '%s\n' "$line" >> /etc/fstab
+    fi
+}
+
+# Everything in persist-paths, moved onto the data partition and bound back
+# where it belongs - now, as well as at the next boot.
+persist_now() {
+    mountpoint -q "$MOUNT" || die "$MOUNT is not mounted; there is nowhere to persist to"
+
+    persisted | while IFS=: read -r sub target; do
+        mkdir -p "$MOUNT/$sub"
+        if [ -d "$target" ] && [ -z "$(ls -A "$MOUNT/$sub" 2>/dev/null)" ]; then
+            say "copying $target to $MOUNT/$sub"
+            cp -a "$target/." "$MOUNT/$sub/" 2>/dev/null || true
+            chmod --reference="$target" "$MOUNT/$sub" 2>/dev/null || true
+        fi
+        mkdir -p "$target"
+        fstab_add "$MOUNT/$sub $target none bind,nofail 0 0"
+        if ! mountpoint -q "$target"; then
+            say "binding $target"
+            mount --bind "$MOUNT/$sub" "$target"
+        fi
+    done
+    say "done; what is written to these now stays written"
 }
 
 turn_on() {
@@ -183,9 +234,10 @@ case "${1:-}" in
     --status|"")
         [ -n "${DATA_DEV:-}" ] || status
         ;;
-    --on) [ -n "${DATA_DEV:-}" ] || { turn_on; exit 0; } ;;
+    --on) [ -n "${DATA_DEV:-}" ] || { persist_now; turn_on; exit 0; } ;;
     --off) turn_off; exit 0 ;;
-    *) echo "usage: $0 [--status|--on|--off]   (DATA_DEV=... to move the data)" >&2; exit 1 ;;
+    --persist) persist_now; exit 0 ;;
+    *) echo "usage: $0 [--status|--on|--persist|--off]   (DATA_DEV=... to move the data)" >&2; exit 1 ;;
 esac
 
 [ -b "$DATA_DEV" ] || { echo "$DATA_DEV is not a block device" >&2; exit 1; }

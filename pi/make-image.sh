@@ -307,8 +307,24 @@ fi
 # --- where the bridge keeps things -------------------------------------------
 
 say "arranging the data partition"
-mkdir -p "$data/config" "$data/state" "$root/mnt/tesbridge" \
-    "$root/etc/tesbridge" "$root/var/lib/tesbridge"
+mkdir -p "$root/mnt/tesbridge"
+
+# Everything that has to outlive a reboot once the root is an overlay: not
+# only the configuration and the settings, but the Bluetooth bonds and the
+# lingering that runs the audio stack - a head unit that forgets those is one
+# a phone pairs with and immediately drops.
+persisted() { sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$ROOT/pi/persist-paths"; }
+persisted | while IFS=: read -r sub target; do
+    mkdir -p "$data/$sub" "$root$target"
+    # The image has these already in some cases - bluetooth's directory, the
+    # access point profile - so they move rather than being left behind the
+    # mount that is about to cover them.
+    if [ -n "$(ls -A "$root$target" 2>/dev/null)" ]; then
+        cp -a "$root$target/." "$data/$sub/" 2>/dev/null || true
+        chmod --reference="$root$target" "$data/$sub" 2>/dev/null || true
+        rm -rf "${root:?}$target"/* 2>/dev/null || true
+    fi
+done
 
 uuid=$(blkid -s UUID -o value "${loop}p3")
 add() {
@@ -320,8 +336,9 @@ add() {
 # boots far enough to be fixed; the bridge says loudly when it finds its
 # settings on an overlay instead.
 add "UUID=$uuid /mnt/tesbridge ext4 defaults,noatime,nofail 0 2"
-add "/mnt/tesbridge/config /etc/tesbridge none bind,nofail 0 0"
-add "/mnt/tesbridge/state /var/lib/tesbridge none bind,nofail 0 0"
+persisted | while IFS=: read -r sub target; do
+    add "/mnt/tesbridge/$sub $target none bind,nofail 0 0"
+done
 
 sync
 cleanup

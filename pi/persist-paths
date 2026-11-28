@@ -1,0 +1,29 @@
+# What has to survive a reboot once the root filesystem is an overlay.
+#
+# Everything else on the card is deliberately thrown away - that is the point
+# of the overlay, and what makes the car cutting the power harmless. These are
+# the exceptions: state that is written while running and would be missed if
+# it were not there the next morning.
+#
+# One per line, as <directory on the data partition>:<where it belongs>.
+# Read by setup-overlay.sh on the Pi, and by prepare-card.sh and
+# make-image.sh when they lay a card out in the first place.
+
+# The configuration, the certificate and the settings the web pages write.
+config:/etc/tesbridge
+state:/var/lib/tesbridge
+
+# Bluetooth bonds. Without this the phone is paired to a head unit that has
+# forgotten it by morning, which presents as a connection that drops the
+# moment it is made.
+bluetooth:/var/lib/bluetooth
+
+# Lingering, which is what runs pipewire and wireplumber for a user nobody
+# logs in as. Without them there is no HFP, and without HFP a phone will not
+# start wireless projection at all.
+linger:/var/lib/systemd/linger
+
+# The access point's profile, and any network joined since. NetworkManager
+# keeps these as files and refuses to read them if they are world readable,
+# so whatever copies them has to preserve the mode.
+network:/etc/NetworkManager/system-connections

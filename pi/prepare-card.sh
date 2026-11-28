@@ -131,15 +131,25 @@ data_mnt=$(mktemp -d)
 mount "${PART}2" "$root_mnt"
 mount "${PART}3" "$data_mnt"
 
-mkdir -p "$data_mnt/config" "$data_mnt/state" "$root_mnt$MOUNT"
+mkdir -p "$root_mnt$MOUNT"
 
-for pair in "etc/tesbridge:config" "var/lib/tesbridge:state"; do
-    from="$root_mnt/${pair%%:*}"
-    to="$data_mnt/${pair#*:}"
+# What has to outlive a reboot once the root is an overlay, listed beside
+# this script rather than written out twice.
+PATHS="${PATHS:-$(dirname "$0")/persist-paths}"
+persisted() { sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$PATHS"; }
+
+persisted | while IFS=: read -r sub target; do
+    from="$root_mnt${target}"
+    to="$data_mnt/$sub"
+    mkdir -p "$to"
     if [ -d "$from" ]; then
-        say "copying /${pair%%:*} onto the data partition"
-        cp -a "$from/." "$to/"
+        say "copying $target onto the data partition"
+        # -a, because NetworkManager refuses a world readable profile and
+        # bluetooth refuses a world readable bond.
+        cp -a "$from/." "$to/" 2>/dev/null || true
+        chmod --reference="$from" "$to" 2>/dev/null || true
     fi
+    mkdir -p "$from"
 done
 
 uuid=$(blkid -s UUID -o value "${PART}3")
@@ -154,8 +164,9 @@ add() {
 # still boots far enough to be fixed; the bridge says loudly when it finds
 # its settings on an overlay instead.
 add "UUID=$uuid $MOUNT ext4 defaults,noatime,nofail 0 2"
-add "$MOUNT/config /etc/tesbridge none bind,nofail 0 0"
-add "$MOUNT/state /var/lib/tesbridge none bind,nofail 0 0"
+persisted | while IFS=: read -r sub target; do
+    add "$MOUNT/$sub $target none bind,nofail 0 0"
+done
 
 sync
 umount "$data_mnt" "$root_mnt"
