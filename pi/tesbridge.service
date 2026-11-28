@@ -24,6 +24,10 @@ ExecStart=/usr/local/bin/tesbridge \
 # also what keeps the frontend's settings across a reinstall of the binary.
 WorkingDirectory=/var/lib/tesbridge
 StateDirectory=tesbridge
+# A descriptor leak should not be able to take the bridge down silently,
+# and a head unit serving several browsers and a phone needs more than the
+# thousand a service gets by default.
+LimitNOFILE=8192
 Restart=always
 RestartSec=2
 

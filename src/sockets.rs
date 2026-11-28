@@ -40,8 +40,24 @@ pub async fn gps(State(state): State<Arc<AppState>>, ws: WebSocketUpgrade) -> Re
 ///
 /// Nothing is expected on these sockets, but the stream still has to be polled
 /// for close frames to be noticed and pings to be answered.
-fn spawn_drain(mut receiver: futures_util::stream::SplitStream<WebSocket>) {
-    tokio::spawn(async move { while receiver.next().await.is_some() {} });
+/// Read and discard whatever the browser sends, and say when it stops.
+///
+/// The two halves of a split socket are watched by different tasks, and the
+/// writing half only discovers that the browser has gone when it next tries
+/// to send. With no phone connected there is nothing to send, so it never
+/// finds out: the task waits on the broadcast forever and the socket sits in
+/// CLOSE-WAIT holding a descriptor. A page opened and closed a thousand times
+/// is a thousand descriptors, and at that point the process stops accepting
+/// anything at all - including the phone.
+fn spawn_drain(
+    mut receiver: futures_util::stream::SplitStream<WebSocket>,
+) -> tokio::sync::oneshot::Receiver<()> {
+    let (gone, closed) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        while receiver.next().await.is_some() {}
+        let _ = gone.send(());
+    });
+    closed
 }
 
 async fn display_stream(state: Arc<AppState>, socket: WebSocket) {
@@ -51,7 +67,7 @@ async fn display_stream(state: Arc<AppState>, socket: WebSocket) {
 
     let mut frames = state.video.subscribe();
     let (mut sender, receiver) = socket.split();
-    spawn_drain(receiver);
+    let mut closed = spawn_drain(receiver);
 
     // Parameter sets and the last keyframe first, so the decoder can configure
     // itself and paint something before the next keyframe arrives.
@@ -69,7 +85,12 @@ async fn display_stream(state: Arc<AppState>, socket: WebSocket) {
     }
 
     loop {
-        match frames.recv().await {
+        let received = tokio::select! {
+            _ = &mut closed => break,
+            received = frames.recv() => received,
+        };
+
+        match received {
             Ok(frame) => {
                 if sender.send(Message::Binary(frame)).await.is_err() {
                     break;
@@ -100,7 +121,7 @@ async fn audio_stream(state: Arc<AppState>, socket: WebSocket) {
     // through the gap between the two.
     let mut segments = state.audio_tx.subscribe();
     let (mut sender, receiver) = socket.split();
-    spawn_drain(receiver);
+    let mut closed = spawn_drain(receiver);
 
     if sender
         .send(Message::Binary(state.audio_init.clone()))
@@ -111,7 +132,12 @@ async fn audio_stream(state: Arc<AppState>, socket: WebSocket) {
     }
 
     loop {
-        match segments.recv().await {
+        let received = tokio::select! {
+            _ = &mut closed => break,
+            received = segments.recv() => received,
+        };
+
+        match received {
             Ok(segment) => {
                 if sender.send(Message::Binary(segment)).await.is_err() {
                     break;
