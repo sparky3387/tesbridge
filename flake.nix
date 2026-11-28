@@ -38,12 +38,12 @@
           rustc
           pkg-config
           cmake
-          clang
-          llvmPackages.libclang
           protobuf
         ];
 
         nativeDeps = buildToolsFor pkgs ++ (with pkgs; [
+          clang
+          llvmPackages.libclang
           clippy
           rustfmt
           rust-analyzer
@@ -69,7 +69,7 @@
           '';
         };
 
-        # A shell that builds for the Pi, used by `pi/build-aarch64.sh`.
+        # A shell that builds for the Pi, used by `pi/stage.sh`.
         #
         # This is a shell rather than a package because the manifest currently
         # patches android-auto to a checkout outside this tree, which a
@@ -86,11 +86,19 @@
           # would drag in glib for no gain.
           buildInputs = [ crossPkgs.dbus ];
 
-          # Bindgen and the pkg-config crate both have to be told, separately
-          # from cargo, that the target is not the machine doing the building.
-          # libclang itself is a host library, so it stays native.
-          LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+          # Deliberately no clang and no LIBCLANG_PATH. aws-lc-sys runs bindgen
+          # whenever it can find libclang and otherwise uses the bindings it
+          # ships for this target, and finding it here is the worse outcome:
+          # loading it drags in a librt from a different glibc than the one the
+          # build script is already running against, and dlopen fails on
+          # `__pointer_chk_guard, version GLIBC_PRIVATE`. The pre-generated
+          # bindings are for exactly this triple.
           CARGO_BUILD_TARGET = "aarch64-unknown-linux-gnu";
+          # cargo links with plain `cc` unless told otherwise, which here is the
+          # native compiler and its native ld - and that ld rejects the first
+          # aarch64-specific flag rustc passes it, `--fix-cortex-a53-843419`.
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER =
+            "${crossPkgs.stdenv.cc.targetPrefix}cc";
           PKG_CONFIG_ALLOW_CROSS = "1";
           RUST_BACKTRACE = "1";
 

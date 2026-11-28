@@ -6,16 +6,48 @@ first boot arrives with everything already in place - which it has to, because
 the Pi has no uplink: `wlan0` becomes the access point, and an access point
 with nothing behind it cannot fetch a package.
 
+## Building and staging
+
+With the card in a reader:
+
+```sh
+./pi/stage.sh /run/media/$USER/bootfs
+```
+
+That cross-compiles for aarch64 through the flake's `cross-aarch64` shell and
+copies everything the first boot needs onto the card. Cross-compiling rather
+than emulating because nixpkgs' cache already carries the toolchain, so the
+whole build is a couple of minutes.
+
+Two details the shell exists to get right. cargo links with plain `cc` unless
+told otherwise, which is the *native* compiler, and its ld rejects the first
+aarch64-specific flag rustc hands it
+(`ld.bfd: unrecognized option '--fix-cortex-a53-843419'`) - so the shell names
+the target linker. And it deliberately offers no libclang: `aws-lc-sys` runs
+bindgen whenever it can find one, and loading it here fails on a glibc mismatch
+(`librt.so.1: undefined symbol: __pointer_chk_guard`), while the bindings it
+ships cover this triple exactly.
+
+The result is checked against what the Pi can actually run: the highest glibc
+symbol version it asks for is 2.34 against Pi OS trixie's 2.41, and every
+library it needs - `libdbus-1.so.3`, `libgcc_s.so.1`, `libm.so.6`, `libc.so.6` -
+is already in the image. `stage.sh` also strips the RUNPATH, which otherwise
+names nix store paths that do not exist on the Pi.
+
 ## What is on the card
 
-With the card in a reader, `install.sh`, `setup-ap.sh`, `tesbridge.service`,
-`tesbridge.toml`, the `web/` frontend and the `tesbridge` binary are copied to
-`/boot/firmware/tesbridge/`, and cloud-init is pointed at the installer:
+`install.sh`, `setup-ap.sh`, `tesbridge.service`, `tesbridge.toml`, the `web/`
+frontend and the `tesbridge` binary land in `/boot/firmware/tesbridge/`, and
+cloud-init is pointed at the installer:
 
 ```yaml
 runcmd:
-  - [ sh, -c, "/boot/firmware/tesbridge/install.sh > /var/log/tesbridge-install.log 2>&1" ]
+  - [ sh, -c, "sh /boot/firmware/tesbridge/install.sh > /var/log/tesbridge-install.log 2>&1" ]
 ```
+
+through `sh` rather than directly, because FAT carries no execute bit and so
+whether the installer looks executable depends on how `/boot/firmware` happens
+to be mounted.
 
 cloud-init runs that once per *instance*, and Raspberry Pi Imager's instance
 has already been used by the first boot. So the id is changed in two places
@@ -29,6 +61,11 @@ installer re-run.
 `/var/lib/tesbridge` alone, and reads the access point's SSID, passphrase and
 address back out of the installed config so the network it creates and the
 network the bridge describes to the phone cannot disagree.
+
+The staged `tesbridge.toml` is also the one place the access point's real
+passphrase lives. `stage.sh` never overwrites it, and it is deliberately not in
+this repository - what is committed carries a placeholder, and staging warns if
+the card still has it.
 
 ## Getting a shell on a Pi that is not on the network yet
 
