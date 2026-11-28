@@ -31,8 +31,16 @@ ships cover this triple exactly.
 The result is checked against what the Pi can actually run: the highest glibc
 symbol version it asks for is 2.34 against Pi OS trixie's 2.41, and every
 library it needs - `libdbus-1.so.3`, `libgcc_s.so.1`, `libm.so.6`, `libc.so.6` -
-is already in the image. `stage.sh` also strips the RUNPATH, which otherwise
-names nix store paths that do not exist on the Pi.
+is already in the image.
+
+What is left is the one thing a nix-built binary cannot inherit from Debian:
+the compiler wrapper names a dynamic linker inside the store, so `stage.sh`
+repoints it at `/lib/ld-linux-aarch64.so.1` and drops the RUNPATH while it is
+there. Without that the binary is a perfectly good aarch64 executable that will
+not start, and the diagnosis is misleading from both ends - systemd says
+`203/EXEC` and a shell says `cannot execute: required file not found`, where
+the file not found is the loader rather than the binary. `readelf -l | grep
+INTERP` is what actually answers it; `NEEDED` and `RUNPATH` look fine.
 
 ## What is on the card
 

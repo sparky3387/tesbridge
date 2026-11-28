@@ -22,15 +22,24 @@ cd "$ROOT"
 echo "stage: building for aarch64"
 nix develop .#cross-aarch64 --command cargo build --release
 
-# The binary comes out with a RUNPATH naming store paths that do not exist on
-# the Pi. The loader skips them and finds everything in the default search path
-# anyway, but leaving it in means shipping a binary that looks up libraries
-# somewhere it has no business looking.
-if command -v patchelf >/dev/null 2>&1; then
-    patchelf --remove-rpath "$BIN"
-else
-    nix run nixpkgs#patchelf -- --remove-rpath "$BIN"
-fi
+# nixpkgs' compiler wrapper hands the linker a `-dynamic-linker` inside the
+# store, so the binary names an interpreter that exists only here. Debian never
+# finds it and execve fails with ENOENT, which systemd reports as 203/EXEC and
+# a shell reports as the memorable "cannot execute: required file not found" -
+# the file it cannot find being the loader, not the binary. Pointing it at
+# Debian's own loader is the whole fix.
+#
+# The RUNPATH names store paths too. The loader skips the ones that do not
+# exist and finds everything in the default search path, so this part is
+# tidiness rather than necessity.
+patch() {
+    if command -v patchelf >/dev/null 2>&1; then
+        patchelf "$@"
+    else
+        nix run nixpkgs#patchelf -- "$@"
+    fi
+}
+patch --set-interpreter /lib/ld-linux-aarch64.so.1 --remove-rpath "$BIN"
 
 echo "stage: copying to $DEST"
 mkdir -p "$DEST"
