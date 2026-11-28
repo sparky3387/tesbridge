@@ -17,16 +17,25 @@
       let
         pkgs = import nixpkgs { inherit system; };
 
+        # The Pi runs 64-bit Raspberry Pi OS. Cross-compiling rather than
+        # emulating keeps the build a few minutes rather than an hour, and
+        # nixpkgs' binary cache already carries the toolchain.
+        crossPkgs = import nixpkgs {
+          inherit system;
+          crossSystem = { config = "aarch64-unknown-linux-gnu"; };
+        };
+
         # aws-lc-rs (via rustls) builds C with cmake and generates bindings with
         # bindgen, so clang/libclang have to be on PATH and discoverable.
         # android-auto generates its protocol types at build time and shells out
         # to protoc. bluetooth-rust talks to BlueZ over D-Bus.
-        nativeDeps = with pkgs; [
+        #
+        # Taken from whichever package set is being built for, so that a cross
+        # shell gets a cargo that knows the aarch64 target rather than the
+        # native-only one.
+        buildToolsFor = p: with p; [
           cargo
           rustc
-          clippy
-          rustfmt
-          rust-analyzer
           pkg-config
           cmake
           clang
@@ -34,10 +43,18 @@
           protobuf
         ];
 
-        runtimeDeps = with pkgs; [
+        nativeDeps = buildToolsFor pkgs ++ (with pkgs; [
+          clippy
+          rustfmt
+          rust-analyzer
+        ]);
+
+        runtimeDepsFor = p: with p; [
           dbus
           bluez
         ];
+
+        runtimeDeps = runtimeDepsFor pkgs;
       in
       {
         devShells.default = pkgs.mkShell {
@@ -49,6 +66,36 @@
 
           shellHook = ''
             echo "tesbridge dev shell - cargo run -- --config tesbridge.toml"
+          '';
+        };
+
+        # A shell that builds for the Pi, used by `pi/build-aarch64.sh`.
+        #
+        # This is a shell rather than a package because the manifest currently
+        # patches android-auto to a checkout outside this tree, which a
+        # `buildRustPackage` cannot see. Once that patch goes away, the package
+        # above cross-builds on its own with
+        # `nix build .#packages.aarch64-linux.default`.
+        devShells.cross-aarch64 = crossPkgs.mkShell {
+          # Just what compiles and links: clippy and rustfmt are a native-shell
+          # concern, and asking for them here means building them for a
+          # toolchain that will never run them.
+          nativeBuildInputs = buildToolsFor crossPkgs;
+          # Only D-Bus, not the whole of `runtimeDeps`: BlueZ is a daemon the Pi
+          # already has, nothing here links against it, and cross-building it
+          # would drag in glib for no gain.
+          buildInputs = [ crossPkgs.dbus ];
+
+          # Bindgen and the pkg-config crate both have to be told, separately
+          # from cargo, that the target is not the machine doing the building.
+          # libclang itself is a host library, so it stays native.
+          LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+          CARGO_BUILD_TARGET = "aarch64-unknown-linux-gnu";
+          PKG_CONFIG_ALLOW_CROSS = "1";
+          RUST_BACKTRACE = "1";
+
+          shellHook = ''
+            echo "tesbridge cross shell - cargo build --release for aarch64"
           '';
         };
 

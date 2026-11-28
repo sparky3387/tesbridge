@@ -1,7 +1,34 @@
 # Setting the Pi up
 
 Two things the Pi needs that tesbridge itself does not do: a way in, and an
-access point for the phone to join.
+access point for the phone to join. Both are prepared on the SD card, so the
+first boot arrives with everything already in place - which it has to, because
+the Pi has no uplink: `wlan0` becomes the access point, and an access point
+with nothing behind it cannot fetch a package.
+
+## What is on the card
+
+With the card in a reader, `install.sh`, `setup-ap.sh`, `tesbridge.service`,
+`tesbridge.toml`, the `web/` frontend and the `tesbridge` binary are copied to
+`/boot/firmware/tesbridge/`, and cloud-init is pointed at the installer:
+
+```yaml
+runcmd:
+  - [ sh, -c, "/boot/firmware/tesbridge/install.sh > /var/log/tesbridge-install.log 2>&1" ]
+```
+
+cloud-init runs that once per *instance*, and Raspberry Pi Imager's instance
+has already been used by the first boot. So the id is changed in two places
+that have to agree - `instance-id` in `meta-data`, and the `i=` in
+`ds=nocloud;i=...` in `cmdline.txt` - which is what presents the card as a
+machine cloud-init has not configured before. Bump it again to make the
+installer re-run.
+
+`install.sh` is idempotent: it replaces the binary and the frontend, leaves
+`/etc/tesbridge/tesbridge.toml` and the stored settings in
+`/var/lib/tesbridge` alone, and reads the access point's SSID, passphrase and
+address back out of the installed config so the network it creates and the
+network the bridge describes to the phone cannot disagree.
 
 ## Getting a shell on a Pi that is not on the network yet
 
@@ -10,39 +37,57 @@ The USB-C port is not a way in by default. On a Pi 5 it is a power input and an
 into if the boot partition asks for it. Until then the host enumerates nothing
 at all - no new interface, no serial port, no USB device.
 
-To enable it, with the card in a machine that can read it, on the boot
-partition (`/boot/firmware` on the running Pi, usually labelled `bootfs` when
-mounted elsewhere):
+That is what the two boot-partition edits are for:
 
-```sh
-# config.txt, under [all]
+```
+# config.txt
 dtoverlay=dwc2,dr_mode=peripheral
 
-# cmdline.txt - one line, insert immediately after rootwait
-modules-load=dwc2,g_ether
-
-# and so sshd starts on first boot
-touch ssh
+# cmdline.txt - one line, and the firmware is unforgiving about that
+modules-load=dwc2,g_ether g_ether.dev_addr=02:00:00:00:00:01 g_ether.host_addr=02:00:00:00:00:02
 ```
 
-The Pi then appears on the host as a USB ethernet interface. Both ends take a
-link-local address, so `ssh tesbridge.local` works once avahi is up on the Pi -
-which it is by default on Raspberry Pi OS.
+The Pi then appears on the host as a USB ethernet interface. Both addresses are
+pinned because the host names the interface after the one it is given, so
+without pinning `g_ether` randomises both ends every boot and the host's
+network profile stops matching. With them fixed the host's interface is always
+`enx020000000002`.
 
-Worth knowing before choosing this route:
+Addressing is static on both ends and carries no gateway:
 
-- **It needs the card in a reader anyway**, which is the same access the easier
-  options need. If the card is already in front of you, preconfiguring Wi-Fi and
-  SSH there - Raspberry Pi Imager's advanced options write both without
-  reflashing - gets you in over the network with nothing further to do.
-- **The Pi is then powered by the host port.** A laptop USB-C port offers
-  5 V / 3 A where a Pi 5 asks for 5 V / 5 A, so the firmware logs an undervoltage
-  warning and caps what the USB-A ports may draw. Fine for a bare board, not
-  fine with a drive attached.
+| end | address |
+|---|---|
+| Pi, `usb0` | 10.55.0.1/24 |
+| host | 10.55.0.2/24 |
+
+```sh
+# on the machine the cable goes to, once
+nmcli connection add type ethernet ifname enx020000000002 con-name tesbridge-usb \
+    ipv4.method manual ipv4.addresses 10.55.0.2/24 \
+    ipv4.never-default yes ipv4.ignore-auto-dns yes ipv6.method ignore
+
+ssh tesbridge@10.55.0.1        # and the frontend on http://10.55.0.1:8080/
+```
+
+Static rather than DHCP on purpose. The obvious thing is to let
+NetworkManager's `shared` mode run a DHCP server on the Pi's end, but that
+hands the host a default route through a Pi which has no uplink, so plugging
+the cable in would quietly break the host's internet. `never-default` on the
+host is the same precaution from the other side.
+
+One thing to know: **the Pi is then powered by the host port.** A laptop USB-C
+port offers 5 V / 3 A where a Pi 5 asks for 5 V / 5 A, so the firmware logs an
+undervoltage warning and caps what the USB-A ports may draw. Fine for a bare
+board, not fine with a drive attached.
+
+The serial console is enabled too (`console=serial0,115200`, already in
+`cmdline.txt`), so a USB-UART adapter on pins 8, 10 and 14 is a second way in
+that does not depend on anything booting correctly.
 
 ## The access point
 
-`setup-ap.sh` creates it. Wireless Android Auto needs **5 GHz** - a phone will
+`install.sh` calls `setup-ap.sh` to create it, and it can also be run on its
+own. Wireless Android Auto needs **5 GHz** - a phone will
 refuse a 2.4 GHz-only head unit - so the script asks for band `a` on channel 36
 and sets the regulatory domain first, without which the radio never comes up on
 5 GHz at all.

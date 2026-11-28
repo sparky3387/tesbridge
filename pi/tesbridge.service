@@ -1,0 +1,31 @@
+[Unit]
+Description=tesbridge - Android Auto head unit for the Tesla Android web frontend
+Documentation=https://github.com/sparky3387/tesbridge
+# The access point and the Bluetooth adapter are both needed before a phone can
+# be offered a wireless session, but neither is needed to serve the frontend, so
+# this is After rather than Requires: the web UI comes up either way and the
+# session loop waits for a phone.
+After=NetworkManager.service bluetooth.service
+Wants=NetworkManager.service bluetooth.service
+# A phone session ending is normal - the bridge loops and waits for the next
+# one - so restarts are never a reason to give up on the service.
+StartLimitIntervalSec=0
+
+[Service]
+# Root because the Bluetooth half needs to register a head unit profile with
+# BlueZ and set the adapter discoverable, which BlueZ only allows a privileged
+# caller to do. Nothing else here wants privilege: port 8080 is unprivileged and
+# no device nodes are touched.
+User=root
+ExecStart=/usr/local/bin/tesbridge \
+    --config /etc/tesbridge/tesbridge.toml \
+    --web-root /usr/local/share/tesbridge/web
+# The state file in the config is a relative path, so it lands here - which is
+# also what keeps the frontend's settings across a reinstall of the binary.
+WorkingDirectory=/var/lib/tesbridge
+StateDirectory=tesbridge
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
