@@ -27,3 +27,10 @@ linger:/var/lib/systemd/linger
 # keeps these as files and refuses to read them if they are world readable,
 # so whatever copies them has to preserve the mode.
 network:/etc/NetworkManager/system-connections
+
+# The journal. Without this every boot starts with no history, which on a
+# machine whose failures happen in a car - out of reach of a cable, and
+# whose next boot is the power coming back - means the evidence is gone
+# before anyone can look at it. Capped below so it cannot fill the
+# partition by journald.conf.d/50-tesbridge.conf, which install.sh writes.
+journal:/var/log/journal

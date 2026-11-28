@@ -164,6 +164,19 @@ systemctl daemon-reload
 systemctl enable tesbridge.service
 systemctl restart tesbridge.service
 
+# --- the journal -------------------------------------------------------------
+
+# Only worth keeping because /var/log/journal is one of the persisted paths.
+# Capped, because the partition it lands on is a gigabyte and the failures
+# worth reading about happen in a car, hours from a cable.
+install -Dm644 /dev/stdin /etc/systemd/journald.conf.d/50-tesbridge.conf <<'EOF'
+[Journal]
+Storage=persistent
+SystemMaxUse=64M
+SystemMaxFileSize=8M
+EOF
+systemctl restart systemd-journald 2>/dev/null || true
+
 # --- the card ----------------------------------------------------------------
 
 # The power stops with the car, so the card is read-only in normal running.
