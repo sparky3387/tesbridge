@@ -173,7 +173,22 @@
     }
 
     _rendererInfoForId(rendererId) {
-      switch (utils.toInt(rendererId, 0)) {
+      let wanted = utils.toInt(rendererId, 0);
+
+      // tesbridge: WebCodecs only exists in a secure context, so a page served
+      // over plain http has no VideoDecoder at all. The worker then dies on its
+      // first frame, which looks exactly like a black screen with nothing
+      // wrong. The wasm decoder carries no such requirement, so fall back to it
+      // rather than showing nothing.
+      if (wanted === 1 && typeof global.VideoDecoder === "undefined") {
+        TAHtml.log(
+          "WebCodecs is unavailable here - this page is not a secure context. " +
+            "Falling back to the wasm h264 decoder.",
+        );
+        wanted = 2;
+      }
+
+      switch (wanted) {
         case 2:
           return {
             id: 2,
