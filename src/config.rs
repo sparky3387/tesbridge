@@ -187,6 +187,14 @@ pub struct HeadUnitConfig {
     pub head_unit_ui_elements: Vec<String>,
     /// `auto`, `light` or `dark`.
     pub theme: String,
+    /// Where the night sensor's answer comes from, which is what Android
+    /// Auto's automatic theme and every navigation app's night palette
+    /// follow: `dusk` for civil twilight where the car is, or `clock` for
+    /// fixed hours.
+    pub night_source: String,
+    /// When night starts and ends under `clock`, as `HH:MM` local times.
+    pub night_start: String,
+    pub night_end: String,
     /// What the car runs on, which navigation apps use to decide whether to
     /// route via fuel or charging stops. Any of `unleaded`, `leaded`,
     /// `diesel`, `biodiesel`, `e85`, `lpg`, `cng`, `lng`, `electric`,
@@ -213,6 +221,9 @@ impl Default for HeadUnitConfig {
             native_media: false,
             head_unit_ui_elements: Vec::new(),
             theme: "auto".to_string(),
+            night_source: "dusk".to_string(),
+            night_start: "18:00".to_string(),
+            night_end: "06:00".to_string(),
             // A Tesla on the NACS plug, since that is what this is built to
             // sit in. Superchargers are listed alongside because Android Auto
             // treats them as a separate connector.

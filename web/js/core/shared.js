@@ -50,6 +50,12 @@
       { value: "light", label: "Light" },
       { value: "dark", label: "Dark" },
     ],
+    // tesbridge: where the night sensor's answer comes from, which is what
+    // the automatic theme and every navigation app's night palette follow.
+    HEAD_UNIT_NIGHT_SOURCES: [
+      { value: "dusk", label: "Dusk where you are" },
+      { value: "clock", label: "Fixed hours" },
+    ],
     // tesbridge: the status bar elements a head unit can claim it draws for
     // itself, so Android Auto leaves them out of its own.
     HEAD_UNIT_UI_ELEMENTS: [

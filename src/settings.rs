@@ -41,6 +41,12 @@ pub struct Settings {
     pub head_unit_ui_elements: Vec<String>,
     /// `auto`, `light` or `dark`. Session-fixed.
     pub theme: String,
+    /// Where the night sensor's answer comes from: `dusk` for civil twilight
+    /// where the car is, or `clock` for the hours below. Read live.
+    pub night_source: String,
+    /// When night starts and ends under `clock`, as `HH:MM` local times.
+    pub night_start: String,
+    pub night_end: String,
     /// What the certificate is issued for and with. Set once through the
     /// settings page rather than configured, because a certificate belongs to
     /// a deployment rather than to the software.
@@ -101,6 +107,9 @@ impl Settings {
             driver_position: cfg.head_unit.driver_position.clone(),
             head_unit_ui_elements: cfg.head_unit.head_unit_ui_elements.clone(),
             theme: cfg.head_unit.theme.clone(),
+            night_source: cfg.head_unit.night_source.clone(),
+            night_start: cfg.head_unit.night_start.clone(),
+            night_end: cfg.head_unit.night_end.clone(),
             certificate: CertificateSettings {
                 dns_provider: "cloudflare".to_string(),
                 ..CertificateSettings::default()
@@ -252,6 +261,22 @@ impl Settings {
             log::warn!("unsupported theme {}; using auto", self.theme);
             self.theme = "auto".to_string();
         }
+        if !matches!(self.night_source.as_str(), "dusk" | "clock") {
+            log::warn!(
+                "unsupported night source {}; working it out from dusk",
+                self.night_source
+            );
+            self.night_source = "dusk".to_string();
+        }
+        for (what, value, fallback) in [
+            ("start", &mut self.night_start, "18:00"),
+            ("end", &mut self.night_end, "06:00"),
+        ] {
+            if crate::night::parse_time(value).is_none() {
+                log::warn!("unreadable night {what} {value}; using {fallback}");
+                *value = fallback.to_string();
+            }
+        }
         self.head_unit_ui_elements.retain(|name| {
             let known = matches!(name.as_str(), "clock" | "battery" | "signal");
             if !known {
@@ -276,6 +301,9 @@ struct Stored {
     driver_position: Option<String>,
     head_unit_ui_elements: Option<Vec<String>>,
     theme: Option<String>,
+    night_source: Option<String>,
+    night_start: Option<String>,
+    night_end: Option<String>,
     certificate: Option<CertificateSettings>,
 }
 
@@ -293,6 +321,9 @@ impl Stored {
             head_unit_ui_elements: self
                 .head_unit_ui_elements
                 .unwrap_or(defaults.head_unit_ui_elements),
+            night_source: self.night_source.unwrap_or(defaults.night_source),
+            night_start: self.night_start.unwrap_or(defaults.night_start),
+            night_end: self.night_end.unwrap_or(defaults.night_end),
             theme: self.theme.unwrap_or(defaults.theme),
             certificate: self.certificate.unwrap_or(defaults.certificate),
         };

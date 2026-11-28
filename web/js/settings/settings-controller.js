@@ -491,6 +491,9 @@
 
       const driverPosition = systemConfiguration["tesbridge.head_unit.driver_position"] || "left";
       const theme = systemConfiguration["tesbridge.head_unit.theme"] || "auto";
+      const nightSource = systemConfiguration["tesbridge.head_unit.night_source"] || "dusk";
+      const nightStart = systemConfiguration["tesbridge.head_unit.night_start"] || "18:00";
+      const nightEnd = systemConfiguration["tesbridge.head_unit.night_end"] || "06:00";
       const uiElements = String(systemConfiguration["tesbridge.head_unit.ui_elements"] || "")
         .split(",")
         .map((name) => name.trim())
@@ -517,7 +520,7 @@
         }),
       });
       this._appendDescription(
-        "Android Auto has a left and a right hand drive layout and picks between them with this. It is sent on every connection, but a Pixel 8 showed no change either way - including when its own driver seat setting was forced to the opposite side, so the layout may simply be fixed on that build.",
+        "Android Auto has a left and a right hand drive layout and picks between them with this: the app rail, the status bar and the media card all sit on the driver's side. It only honours what the head unit says because the bridge also describes the window it draws into - without that the phone quietly rewrites the position to right hand drive.",
       );
       this._appendDivider();
 
@@ -530,7 +533,40 @@
         }),
       });
       this._appendDescription(
-        "Under Automatic, Android Auto chooses for itself from the time of day. Light and dark ask for one explicitly, which is what a car does when its headlights come on.",
+        "Light and dark ask for one explicitly. Under Automatic the phone follows the night sensor below, which is the wire a real car runs from its headlight circuit.",
+      );
+      this._appendDivider();
+
+      this._appendTile({
+        icon: "bedtime",
+        title: "Night",
+        subtitle: "When to tell the phone it is dark",
+        trailing: this._createSelect(constants.HEAD_UNIT_NIGHT_SOURCES, nightSource, async (value) => {
+          await apply({ nightSource: value });
+        }),
+      });
+
+      if (nightSource === "clock") {
+        this._appendTile({
+          icon: "bedtime",
+          title: "Night starts",
+          trailing: this._createTextField(nightStart, "18:00", async (value) => {
+            await apply({ nightStart: value });
+          }),
+        });
+        this._appendTile({
+          icon: "wb_twilight",
+          title: "Night ends",
+          trailing: this._createTextField(nightEnd, "06:00", async (value) => {
+            await apply({ nightEnd: value });
+          }),
+        });
+      }
+
+      this._appendDescription(
+        nightSource === "clock"
+          ? "Fixed hours, as HH:MM on the Pi's own clock. Use this if the browser has no position to give; a night that runs past midnight is the ordinary case and is read as such."
+          : "Dusk and dawn worked out for wherever the car is, at civil twilight - the sun six degrees down, which is when street lights come on. It needs the browser's position, so with GPS switched off the fixed hours are used instead.",
       );
       this._appendDivider();
 

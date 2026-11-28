@@ -30,6 +30,9 @@ axum = { version = "0.8", features = ["ws"] }
 # side already pulls rustls in.
 axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
 bytes = "1.10"
+# Local time and the calendar behind the dusk calculation. The clock feature
+# alone: no formatting, no parsing, no serde.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 clap = { version = "4.5", features = ["derive"] }
 env_logger = "0.11"
 # Pure Rust FLAC encoder, so cross-building for aarch64 stays a cargo-only affair.

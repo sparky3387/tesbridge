@@ -77,8 +77,17 @@ native_media = false
 # leaves them out of its own. Any of "clock", "battery", "signal".
 head_unit_ui_elements = []
 
-# "auto", "light" or "dark". Android Auto decides for itself under "auto".
+# "auto", "light" or "dark". Under "auto" Android Auto follows the night
+# sensor below, the same way it follows a real car's headlight circuit.
 theme = "auto"
+
+# Where that night sensor's answer comes from. "dusk" works out civil
+# twilight for wherever the car is, which needs the browser's position;
+# "clock" uses the fixed hours below instead, and is also the fallback while
+# there is no position to work from.
+night_source = "dusk"
+night_start = "18:00"
+night_end = "06:00"
 
 # What the car runs on. Navigation apps use this to decide whether to route via
 # fuel or charging stops, so an electric car gets chargers on the map instead of

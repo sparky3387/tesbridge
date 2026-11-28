@@ -102,6 +102,9 @@ async fn configuration(State(state): State<Arc<AppState>>) -> impl IntoResponse 
         "tesbridge.head_unit.driver_position": settings.driver_position.clone(),
         "tesbridge.head_unit.theme": settings.theme.clone(),
         "tesbridge.head_unit.ui_elements": settings.head_unit_ui_elements.join(","),
+        "tesbridge.head_unit.night_source": settings.night_source.clone(),
+        "tesbridge.head_unit.night_start": settings.night_start.clone(),
+        "tesbridge.head_unit.night_end": settings.night_end.clone(),
     }))
 }
 
@@ -201,7 +204,22 @@ async fn head_unit(State(state): State<Arc<AppState>>, body: String) -> impl Int
             .map(str::to_string)
             .collect();
     }
+    if let Some(value) = requested.get("nightSource").and_then(Value::as_str) {
+        settings.night_source = value.to_string();
+    }
+    if let Some(value) = requested.get("nightStart").and_then(Value::as_str) {
+        settings.night_start = value.to_string();
+    }
+    if let Some(value) = requested.get("nightEnd").and_then(Value::as_str) {
+        settings.night_end = value.to_string();
+    }
     settings.clamp();
+
+    // The night sensor is read continuously rather than at session start, so
+    // these take effect without the phone being reconnected.
+    let night_changed = settings.night_source != before.night_source
+        || settings.night_start != before.night_start
+        || settings.night_end != before.night_end;
 
     let changed = settings.driver_position != before.driver_position
         || settings.theme != before.theme
@@ -219,8 +237,14 @@ async fn head_unit(State(state): State<Arc<AppState>>, body: String) -> impl Int
             },
         );
     }
+    if night_changed {
+        settings.save(&state.cfg.state_file);
+    }
     drop(settings);
 
+    if night_changed {
+        state.publish_night(true).await;
+    }
     if changed {
         state.request_session_restart();
     }

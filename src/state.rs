@@ -10,6 +10,7 @@ use tokio::sync::{RwLock, broadcast, mpsc, watch};
 use crate::annexb;
 use crate::config::Config;
 use crate::mixer::Mixer;
+use crate::night;
 use crate::settings::Settings;
 
 /// Depth of the queue of messages waiting to go to the phone. Input events are
@@ -285,6 +286,12 @@ pub struct AppState {
     /// sockets at once asks the phone to restart its stream once rather than
     /// several times.
     last_keyframe_request: std::sync::Mutex<Option<std::time::Instant>>,
+    /// The last position the browser reported, which is what dusk is worked
+    /// out from. Absent until the page has a fix to give.
+    last_fix: RwLock<Option<(f64, f64)>>,
+    /// What the phone was last told about the darkness, so it is only told
+    /// again when the answer changes.
+    night_told: RwLock<Option<bool>>,
     pub settings: RwLock<Settings>,
 }
 
@@ -311,6 +318,8 @@ impl AppState {
             restart_session: watch::channel(0).0,
             cert_updated: watch::channel(0).0,
             last_keyframe_request: std::sync::Mutex::new(None),
+            last_fix: RwLock::new(None),
+            night_told: RwLock::new(None),
             settings: RwLock::new(settings),
             cfg,
         })
@@ -368,6 +377,70 @@ impl AppState {
         let (tx, rx) = mpsc::channel(PHONE_QUEUE);
         *self.to_phone.write().await = tx;
         rx
+    }
+
+    /// Remember where the car is, so dusk can be worked out for the place it
+    /// is actually in rather than the place it set off from.
+    pub async fn record_fix(&self, latitude: f64, longitude: f64) {
+        *self.last_fix.write().await = Some((latitude, longitude));
+    }
+
+    /// Whether it is dark, by whichever means the operator chose.
+    ///
+    /// Dusk needs a position, and there is none until the browser has shared
+    /// one, so until then this falls back to the nominated hours rather than
+    /// insisting it is daylight.
+    pub async fn is_night(&self) -> bool {
+        let settings = self.settings.read().await;
+        let source = night::Source::parse(&settings.night_source);
+        let fix = *self.last_fix.read().await;
+
+        if source == night::Source::Dusk
+            && let Some((latitude, longitude)) = fix
+        {
+            return night::is_dark_at(latitude, longitude, night::now_seconds());
+        }
+
+        let start = night::parse_time(&settings.night_start).unwrap_or(18 * 60);
+        let end = night::parse_time(&settings.night_end).unwrap_or(6 * 60);
+        night::in_clock_night(night::local_minutes_now(), start, end)
+    }
+
+    /// Tell the phone whether it is dark, if that has changed since the last
+    /// time it was told.
+    ///
+    /// `force` sends the answer whatever it is, which is what a phone that
+    /// has just subscribed to the sensor needs: it starts with no value at
+    /// all and will sit in daylight until given one.
+    pub async fn publish_night(&self, force: bool) {
+        let night = self.is_night().await;
+
+        {
+            let mut told = self.night_told.write().await;
+            if !force && *told == Some(night) {
+                return;
+            }
+            *told = Some(night);
+        }
+
+        log::info!(
+            "telling the phone it is {} at {}",
+            if night { "night" } else { "daylight" },
+            night::describe(night::now_seconds()),
+        );
+
+        let mut mode = android_auto::Wifi::NightMode::new();
+        mode.set_is_night(night);
+        let mut event = android_auto::Wifi::SensorEventIndication::new();
+        event.night_mode.push(mode);
+        self.send_to_phone(android_auto::AndroidAutoMessage::Sensor(event))
+            .await;
+    }
+
+    /// Forget what the phone was told, so the next publish says it again.
+    /// A new session starts a phone with no value at all.
+    pub async fn forget_night(&self) {
+        *self.night_told.write().await = None;
     }
 
     /// Queue a message for the phone, logging rather than failing if the

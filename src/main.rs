@@ -17,6 +17,7 @@ mod fmp4;
 mod gps;
 mod http;
 mod mixer;
+mod night;
 mod settings;
 mod sockets;
 mod state;
@@ -129,6 +130,20 @@ async fn main() -> Result<(), String> {
     );
 
     tokio::spawn(audio::run(state.clone(), encoder));
+
+    // Dusk arrives without anyone touching anything, so the answer is worked
+    // out again every minute. A parked car reports no new position for hours,
+    // and the sun sets regardless.
+    tokio::spawn({
+        let state = state.clone();
+        async move {
+            let mut sweep = tokio::time::interval(std::time::Duration::from_secs(60));
+            loop {
+                sweep.tick().await;
+                state.publish_night(false).await;
+            }
+        }
+    });
 
     let app = http::router(state.clone());
 

@@ -28,6 +28,11 @@ fn number(value: &str) -> Option<f64> {
 }
 
 impl LocationUpdate {
+    /// The position, if this update carries a usable one.
+    pub fn position(&self) -> Option<(f64, f64)> {
+        Some((number(&self.latitude)?, number(&self.longitude)?))
+    }
+
     /// Convert to a sensor event, or `None` if there is no usable position.
     ///
     /// The protocol carries fixed point integers: degrees scaled by 1e7,

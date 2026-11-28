@@ -173,6 +173,12 @@ async fn gps_stream(state: Arc<AppState>, mut socket: WebSocket) {
 
         match serde_json::from_str::<LocationUpdate>(text.as_str()) {
             Ok(update) => {
+                if let Some((latitude, longitude)) = update.position() {
+                    state.record_fix(latitude, longitude).await;
+                    // Cheap, and it means driving into the evening flips the
+                    // theme without waiting for the next sweep of the clock.
+                    state.publish_night(false).await;
+                }
                 if let Some(event) = update.to_sensor_event() {
                     state.send_to_phone(AndroidAutoMessage::Sensor(event)).await;
                 }

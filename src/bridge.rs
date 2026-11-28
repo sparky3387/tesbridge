@@ -85,6 +85,10 @@ impl Bridge {
         let mut sensors = HashSet::new();
         sensors.insert(Wifi::sensor_type::Enum::LOCATION);
         sensors.insert(Wifi::sensor_type::Enum::DRIVING_STATUS);
+        // Without this the phone has no idea whether it is dark, and its
+        // automatic theme - and every navigation app's night palette - stays
+        // in daylight whatever the hour.
+        sensors.insert(Wifi::sensor_type::Enum::NIGHT_DATA);
 
         Self {
             inner: Arc::new(Inner {
@@ -233,6 +237,13 @@ impl AndroidAutoSensorTrait for Bridge {
 
     async fn start_sensor(&self, stype: Wifi::sensor_type::Enum) -> Result<(), ()> {
         log::info!("phone subscribed to sensor {stype:?}");
+
+        if stype == Wifi::sensor_type::Enum::NIGHT_DATA {
+            // A phone that has just subscribed holds no value at all, so send
+            // one whether or not it matches what the last session was told.
+            self.state().forget_night().await;
+            self.state().publish_night(true).await;
+        }
 
         if stype == Wifi::sensor_type::Enum::DRIVING_STATUS {
             // Report unrestricted once on subscribe; without an initial value
