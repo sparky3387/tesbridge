@@ -19,6 +19,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::sockets;
 use crate::state::{AppState, DisplayState};
@@ -56,8 +57,27 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sockets/audio", get(sockets::audio))
         .route("/sockets/touchscreen", get(sockets::touchscreen))
         .route("/sockets/gps", get(sockets::gps))
-        .fallback_service(ServeDir::new(web_root).append_index_html_on_directories(true))
+        .fallback_service(static_files(web_root))
         .with_state(state)
+}
+
+/// The frontend itself, served so that a browser always notices when it has
+/// changed.
+///
+/// `ServeDir` dates every file but says nothing about how long it may be
+/// reused, which leaves a browser free to guess - and the guess is a share of
+/// the file's age, so pages that had sat still for a while were kept for days.
+/// A page from before a settings section was added simply has no entry for it,
+/// which looks like the menu losing items at random. Asking for revalidation
+/// costs one small conditional request per file, answered with a 304 for
+/// everything that really is unchanged.
+fn static_files(web_root: std::path::PathBuf) -> Router {
+    Router::new()
+        .fallback_service(ServeDir::new(web_root).append_index_html_on_directories(true))
+        .layer(SetResponseHeaderLayer::overriding(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-cache"),
+        ))
 }
 
 /// The `persist.*` properties the frontend's settings pages read.
