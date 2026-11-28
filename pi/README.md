@@ -51,13 +51,15 @@ and sets the regulatory domain first, without which the radio never comes up on
 sudo PSK='something-better' ./pi/setup-ap.sh
 ```
 
-It prints the three values that then have to match `[wireless]` in
-`tesbridge.toml`. The MAC matters as much as the SSID: tesbridge hands the phone
-the BSSID over Bluetooth and the phone uses it to identify the network, so a
-stale `wifi_mac` presents as the Bluetooth handshake completing and the Wi-Fi
-association silently never happening. The script sets
-`cloned-mac-address permanent` so NetworkManager does not randomise it out from
-under the config.
+It prints the values that then have to match `[wireless]` in
+`tesbridge.toml`. The BSSID is not among them, because that one is not kept in
+step by hand: the bridge reads it from `[wireless] interface` at the start of
+every session. It has to be right - the phone is handed the MAC and uses it to
+pick the network out, so a wrong one presents as the Bluetooth handshake
+completing and the Wi-Fi association silently never happening - which is
+exactly why it is read from the kernel rather than typed. The script also sets
+`cloned-mac-address permanent`, so NetworkManager cannot randomise the address
+out from under a session that has already told the phone what to look for.
 
 **The onboard radio cannot usefully be an access point and a client at the same
 time.** The Broadcom chip in the Pi 5 nominally supports it, but AP+STA shares

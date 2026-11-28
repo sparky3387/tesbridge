@@ -228,11 +228,18 @@ impl Default for HeadUnitConfig {
 pub struct WirelessConfig {
     /// Offer wireless Android Auto over Bluetooth.
     pub enabled: bool,
+    /// Interface running the access point. Its MAC address is read from the
+    /// kernel rather than configured, because that is the one value here the
+    /// hardware decides: the SSID, the key and the address are all ours to
+    /// choose, but a wrong MAC is the phone being told to look for a network
+    /// that does not exist.
+    pub interface: String,
     /// SSID of the access point the phone should join.
     pub ssid: String,
     /// Pre-shared key for that access point.
     pub psk: String,
-    /// MAC address of the Wi-Fi interface running the access point.
+    /// Overrides the MAC read from `interface`. Only needed when the access
+    /// point runs somewhere other than this machine.
     pub wifi_mac: String,
     /// Address the phone connects back to, on the access point subnet.
     pub ip: String,
@@ -240,13 +247,50 @@ pub struct WirelessConfig {
     pub port: u16,
 }
 
+impl WirelessConfig {
+    /// MAC address to hand the phone as the access point's BSSID.
+    ///
+    /// Read from the interface unless the config names one explicitly, so that
+    /// moving to different hardware - or NetworkManager handing the AP a
+    /// randomised address - does not quietly break the handshake. A mismatch
+    /// here fails in a way that looks like nothing at all: Bluetooth pairing
+    /// completes, the phone is told to join, and it never associates.
+    pub fn mac_address(&self) -> String {
+        if !self.wifi_mac.trim().is_empty() && !is_placeholder_mac(&self.wifi_mac) {
+            return self.wifi_mac.trim().to_uppercase();
+        }
+
+        let path = format!("/sys/class/net/{}/address", self.interface);
+        match std::fs::read_to_string(&path) {
+            Ok(mac) => {
+                let mac = mac.trim().to_uppercase();
+                log::info!("access point mac {mac} read from {}", self.interface);
+                mac
+            }
+            Err(e) => {
+                log::error!(
+                    "cannot read the mac address of {} ({e}); wireless Android Auto will not                      connect until [wireless] names an interface that exists, or sets wifi_mac",
+                    self.interface,
+                );
+                self.wifi_mac.trim().to_uppercase()
+            }
+        }
+    }
+}
+
+/// Whether a MAC is one of the stand-ins for "not filled in".
+fn is_placeholder_mac(mac: &str) -> bool {
+    mac.split(':').all(|octet| octet.chars().all(|c| c == '0'))
+}
+
 impl Default for WirelessConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            interface: "wlan0".to_string(),
             ssid: "tesbridge".to_string(),
             psk: "tesbridge1234".to_string(),
-            wifi_mac: "00:00:00:00:00:00".to_string(),
+            wifi_mac: String::new(),
             ip: "10.42.0.1".to_string(),
             port: 5277,
         }
@@ -259,5 +303,40 @@ impl Config {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         toml::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_configured_mac_wins_over_the_interface() {
+        let cfg = WirelessConfig {
+            interface: "does-not-exist".to_string(),
+            wifi_mac: "d8:3a:dd:1b:2c:3d".to_string(),
+            ..WirelessConfig::default()
+        };
+        assert_eq!(cfg.mac_address(), "D8:3A:DD:1B:2C:3D");
+    }
+
+    #[test]
+    fn the_all_zero_mac_is_not_treated_as_configured() {
+        // It was the default before the MAC was read from the kernel, so an
+        // older config file still carries it and must not be sent as a BSSID.
+        assert!(is_placeholder_mac("00:00:00:00:00:00"));
+        assert!(!is_placeholder_mac("d8:3a:dd:1b:2c:3d"));
+    }
+
+    #[test]
+    fn the_mac_comes_from_the_interface_when_one_is_not_configured() {
+        // lo is the one interface every machine has, so this exercises the
+        // sysfs read itself rather than any particular address.
+        let cfg = WirelessConfig {
+            interface: "lo".to_string(),
+            wifi_mac: String::new(),
+            ..WirelessConfig::default()
+        };
+        assert_eq!(cfg.mac_address(), "00:00:00:00:00:00");
     }
 }

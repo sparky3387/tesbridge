@@ -93,8 +93,13 @@ adapter:
    ```sh
    nmcli device wifi hotspot ifname wlan0 ssid tesbridge password change-me-please
    ip -4 addr show wlan0        # the address goes in `ip`
-   ip link show wlan0           # the MAC goes in `wifi_mac`
    ```
+   The interface's MAC is read from the kernel at the start of each session, so
+   only its name goes in the file, as `interface`. The phone uses that MAC to
+   find the network, and a wrong one fails silently - Bluetooth pairing
+   completes and the Wi-Fi association simply never happens - so it is the one
+   value here not worth trusting to a copy and paste. `wifi_mac` overrides it
+   for an access point running on another machine.
 2. `cargo run`, then pair the phone over Bluetooth. Android offers Android Auto
    once it sees the head unit profile; accept, and it joins the access point and
    dials `ip:port` itself.

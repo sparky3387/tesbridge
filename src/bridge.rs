@@ -121,7 +121,7 @@ impl Bridge {
                 network: NetworkInformation {
                     ssid: cfg.wireless.ssid.clone(),
                     psk: cfg.wireless.psk.clone(),
-                    mac_addr: cfg.wireless.wifi_mac.clone(),
+                    mac_addr: cfg.wireless.mac_address(),
                     ip: cfg.wireless.ip.clone(),
                     port: cfg.wireless.port,
                     security_mode: android_auto::Bluetooth::SecurityMode::WPA2_PERSONAL,

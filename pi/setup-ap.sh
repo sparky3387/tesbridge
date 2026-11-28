@@ -4,10 +4,10 @@
 #
 # tesbridge does not create the access point itself - it only tells the phone,
 # over Bluetooth, which network to join and where to dial back. So the SSID,
-# passphrase, address and BSSID here have to match the `[wireless]` section of
-# tesbridge.toml exactly. The BSSID especially: the phone is handed the MAC and
-# uses it to pick the network out, so a mismatch looks like the handshake
-# succeeding and the Wi-Fi connection never happening.
+# passphrase and address here have to match the `[wireless]` section of
+# tesbridge.toml. The BSSID does not: the bridge reads that from the interface
+# named there, which is the one value the hardware rather than the operator
+# decides.
 #
 # Run as root on the Pi. Idempotent: re-running updates the profile in place.
 set -eu
@@ -67,7 +67,10 @@ echo "access point up on $IFACE:"
 nmcli -f GENERAL.STATE,IP4.ADDRESS connection show "$PROFILE" || true
 echo
 echo "put these in tesbridge.toml under [wireless]:"
+echo "  interface = \"$IFACE\""
 echo "  ssid = \"$SSID\""
 echo "  psk = \"$PSK\""
-echo "  wifi_mac = \"$(cat "/sys/class/net/$IFACE/address" | tr 'a-f' 'A-F')\""
 echo "  ip = \"${ADDR%/*}\""
+echo
+echo "the bssid the phone is told to look for is read from $IFACE on each"
+echo "session, and right now reads $(tr 'a-f' 'A-F' < "/sys/class/net/$IFACE/address")"

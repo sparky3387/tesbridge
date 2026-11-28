@@ -97,13 +97,17 @@ ev_connectors = ["nacs", "supercharger"]
 # running access point; tesbridge does not create the access point itself.
 enabled = true
 
+# Interface running the access point. Its MAC address is read from the kernel
+# on every session, so there is nothing to keep in step by hand.
+interface = "wlan0"
+
 # The access point the phone is told to join, and where to dial back.
 ssid = "tesbridge"
 psk = "change-me-please"
 
-# MAC address of the interface running the access point:
-#   ip link show wlan0
-wifi_mac = "54:AE:BC:EA:49:FF"
+# Only needed when the access point is not on this machine, in which case this
+# overrides the MAC read from `interface`.
+#wifi_mac = ""
 
 # The address on that network the phone connects to, and the port the Android
 # Auto session is accepted on.
