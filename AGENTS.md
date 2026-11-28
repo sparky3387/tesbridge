@@ -67,7 +67,30 @@ without a reconnect.
 
 ## Open work
 
-### Setup, certificates and first run
+### Internet, time and certificates
+
+- **A window on a known network, at boot and when idle.** Certificate renewal
+  is already a catch-up job - `tesbridge-cert-renew.timer` is `Persistent` and
+  the service waits for `network-online.target` - and `systemd-timesyncd` works
+  the same way. Neither has ever had a route. One radio means access point and
+  client cannot run on different channels at once, but they can take turns:
+  scan for a configured network at startup, join it if it is there, let time
+  and renewal have their moment, then bring the access point back and let
+  Android Auto start. At home the car is parked and the delay costs nothing;
+  away from home the scan finds nothing and startup carries on.
+  - Do the same when idle, not only at boot. A car awake on a charger at home
+    is the longest window there is, and it is also when the bridge's
+    internet-less access point is the thing keeping the car off your home
+    network. `wifi_client.when_idle`.
+  - Config `[wifi_client]` with `enabled`, `ssid`, `psk` and the policy;
+    credentials editable on the existing Network settings page.
+  - Trigger renewal and the time sync explicitly rather than hoping the timer
+    fires inside the window.
+- **An RTC battery** on the Pi 5's connector keeps the clock across the power
+  cut, which both the dusk calculation and `acme.sh` depend on. Trickle
+  charging is off by default and has to be enabled or the cell flattens.
+
+### Setup and first run
 
 - **A separate setup application.** Everything a fresh install needs answering
   - the certificate hostname and DNS token, the access point passphrase, the
@@ -75,11 +98,32 @@ without a reconnect.
   means the frontend has to be reachable before any of it is configured. A
   small companion app that asks these up front would let the bridge start
   already configured, and would remove the only reason plain http is served at
-  all.
+  all. An Android app could also lend the Pi the phone's data connection, by
+  binding sockets to cellular and proxying, which would cover renewal without
+  any network to go and find - at the cost of a second toolchain to maintain.
 - **One name per certificate is enough.** `acme.rs` passes a single `-d` and
   that is the intended shape; this is settled, not a gap.
 - **No http to https redirect.** Expected to disappear with the setup app: if
   nothing needs http, nothing needs redirecting.
+
+### Power and the card
+
+- `pi/setup-overlay.sh` moves `/etc/tesbridge` and `/var/lib/tesbridge` onto a
+  filesystem of their own and then turns the root filesystem into an overlay,
+  so the power going away with the car cannot corrupt the card. It refuses to
+  enable the overlay while those two are still on the root, because the
+  failure mode - settings and certificates silently discarded at every boot -
+  looks exactly like everything working. The bridge logs an error at startup
+  if it ever finds itself in that state anyway.
+- **It needs a device to move the data to**, which in practice means a USB
+  stick or SSD: the root filesystem has already filled the card by the time
+  anyone runs this, and a second partition has to be made at flashing time.
+  Worth folding into whatever prepares the card.
+- A **supercapacitor hold-up board** would allow a deliberate shutdown, which
+  the overlay makes unnecessary rather than impossible. A lithium power bank
+  is the wrong shape for a car: it cannot signal the power loss, it keeps
+  power present so nothing ever power-cycles the Pi back on, and it spends
+  summer in a hot cabin.
 
 ### The access point
 

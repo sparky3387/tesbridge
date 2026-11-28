@@ -1,0 +1,152 @@
+#!/bin/sh
+# Make the card survive the power going away with the car.
+#
+# A Pi in a Tesla is powered from a USB port that stops without warning when
+# the car sleeps, and an SD card mounted read-write is what that corrupts.
+# Raspberry Pi OS can run the root filesystem as an overlay, so nothing the
+# running system writes ever reaches the card - but that cuts both ways, and
+# everything tesbridge keeps would be discarded at the next boot along with
+# the damage.
+#
+# So this does the two halves in the order that is safe: move the certificate,
+# the configuration and the stored settings onto a filesystem of their own,
+# and only then turn the overlay on. It refuses to turn it on otherwise.
+#
+#   sudo DATA_DEV=/dev/sda1 FORMAT=1 ./pi/setup-overlay.sh   # first time
+#   sudo ./pi/setup-overlay.sh                               # report only
+#   sudo ./pi/setup-overlay.sh --on                          # with data moved
+#   sudo ./pi/setup-overlay.sh --off                         # card writable
+#
+# A USB stick or SSD is the usual device. A second partition on the card works
+# too, but it has to be made before the root filesystem has filled the card -
+# which in practice means at flashing time, not here.
+set -eu
+
+MOUNT="${MOUNT:-/mnt/tesbridge}"
+LABEL="${LABEL:-tesbridge-data}"
+CONF_DIR=/etc/tesbridge
+STATE_DIR=/var/lib/tesbridge
+
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
+
+say() { echo "tesbridge-overlay: $*"; }
+
+# raspi-config reports these as the exit status of a grep, so zero means on.
+overlay_now() { [ "$(raspi-config nonint get_overlay_now)" = 0 ]; }
+overlay_next() { [ "$(raspi-config nonint get_overlay_conf)" = 0 ]; }
+
+# The whole safety property in one question: is what tesbridge writes on a
+# different filesystem from the one about to be made read-only?
+data_is_separate() {
+    root_dev=$(stat -c %d /)
+    [ "$(stat -c %d "$CONF_DIR" 2>/dev/null || echo "$root_dev")" != "$root_dev" ] &&
+        [ "$(stat -c %d "$STATE_DIR" 2>/dev/null || echo "$root_dev")" != "$root_dev" ]
+}
+
+status() {
+    if overlay_now; then say "overlay is active: the card is not being written"
+    else say "overlay is off: the card is being written"
+    fi
+    if overlay_next; then say "overlay will be active after the next reboot"
+    else say "overlay will be off after the next reboot"
+    fi
+    if data_is_separate; then
+        say "$CONF_DIR and $STATE_DIR are on their own filesystem, so they persist"
+    else
+        say "$CONF_DIR and $STATE_DIR are on the root filesystem"
+        overlay_now && say "WARNING: with the overlay on, every change to them is discarded"
+    fi
+    mountpoint -q "$MOUNT" && say "data filesystem mounted at $MOUNT"
+    exit 0
+}
+
+# Move the two directories onto the data filesystem and bind them back where
+# the bridge expects them. Bind mounts rather than symlinks: the overlay would
+# happily let a symlink be replaced, and fstab makes the arrangement survive a
+# reboot without anything having to run.
+move_data() {
+    device="$1"
+
+    if [ "${FORMAT:-0}" = 1 ]; then
+        say "making an ext4 filesystem on $device labelled $LABEL"
+        mkfs.ext4 -q -F -L "$LABEL" "$device"
+    fi
+
+    uuid=$(blkid -s UUID -o value "$device") ||
+        { echo "no filesystem on $device; pass FORMAT=1 to make one" >&2; exit 1; }
+
+    mkdir -p "$MOUNT"
+    mountpoint -q "$MOUNT" || mount "$device" "$MOUNT"
+    mkdir -p "$MOUNT/config" "$MOUNT/state"
+
+    # Only the first run copies: a second run would overwrite the live data
+    # with whatever the root filesystem still has underneath the bind mount.
+    for pair in "$CONF_DIR:$MOUNT/config" "$STATE_DIR:$MOUNT/state"; do
+        from=${pair%%:*}
+        to=${pair#*:}
+        if [ -d "$from" ] && [ -z "$(ls -A "$to" 2>/dev/null)" ]; then
+            say "copying $from to $to"
+            cp -a "$from/." "$to/"
+        fi
+    done
+
+    # noatime because neither directory cares when it was last read, and the
+    # write it saves is a write to a card in a car.
+    fstab_add "UUID=$uuid $MOUNT ext4 defaults,noatime,nofail 0 2"
+    fstab_add "$MOUNT/config $CONF_DIR none bind,nofail 0 0"
+    fstab_add "$MOUNT/state $STATE_DIR none bind,nofail 0 0"
+
+    systemctl daemon-reload
+    mount -a
+}
+
+fstab_add() {
+    line="$1"
+    target=$(echo "$line" | awk '{print $2}')
+    if grep -qE "^[^#]*[[:space:]]$target[[:space:]]" /etc/fstab; then
+        say "fstab already mounts $target"
+        return 0
+    fi
+    say "adding $target to fstab"
+    printf '%s\n' "$line" >> /etc/fstab
+}
+
+turn_on() {
+    if ! data_is_separate; then
+        cat >&2 <<EOF
+Refusing to enable the overlay: $CONF_DIR and $STATE_DIR are still on the root
+filesystem. With the overlay on, the certificate renewed overnight and every
+setting changed through the web pages would be discarded at the next boot, and
+nothing would say so.
+
+Give them a filesystem of their own first:
+
+    sudo DATA_DEV=/dev/sda1 FORMAT=1 $0
+EOF
+        exit 1
+    fi
+
+    # The bridge is stopped first so that its settings file is closed and
+    # complete before the filesystem underneath it stops accepting writes.
+    systemctl stop tesbridge 2>/dev/null || true
+    raspi-config nonint enable_overlayfs
+    say "overlay enabled; reboot for it to take effect"
+}
+
+turn_off() {
+    raspi-config nonint disable_overlayfs
+    say "overlay disabled; reboot for it to take effect"
+}
+
+case "${1:-}" in
+    --status|"")
+        [ -n "${DATA_DEV:-}" ] || status
+        ;;
+    --on) [ -n "${DATA_DEV:-}" ] || { turn_on; exit 0; } ;;
+    --off) turn_off; exit 0 ;;
+    *) echo "usage: $0 [--status|--on|--off]   (DATA_DEV=... to move the data)" >&2; exit 1 ;;
+esac
+
+[ -b "$DATA_DEV" ] || { echo "$DATA_DEV is not a block device" >&2; exit 1; }
+move_data "$DATA_DEV"
+turn_on

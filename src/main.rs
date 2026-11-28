@@ -60,6 +60,42 @@ struct Args {
     log_level: String,
 }
 
+/// Say so when the overlay filesystem is on and the settings are not on a
+/// filesystem of their own.
+///
+/// The overlay is how a Pi in a car survives losing power mid-write: nothing
+/// reaches the card, so nothing on it can be half written. It also means
+/// every write is thrown away at the next boot - so a certificate renewed
+/// overnight, and every setting the pages changed, would quietly be gone in
+/// the morning. `pi/setup-overlay.sh` is what arranges the exception.
+fn warn_if_writes_are_discarded(cfg: &Config) {
+    use std::os::unix::fs::MetadataExt;
+
+    let overlay = std::fs::read_to_string("/proc/cmdline")
+        .map(|line| line.contains("overlayroot=tmpfs"))
+        .unwrap_or(false);
+    if !overlay {
+        return;
+    }
+
+    let directory = match cfg.state_file.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => std::path::PathBuf::from("."),
+    };
+
+    let same_filesystem = match (std::fs::metadata(&directory), std::fs::metadata("/")) {
+        (Ok(theirs), Ok(root)) => theirs.dev() == root.dev(),
+        _ => return,
+    };
+
+    if same_filesystem {
+        log::error!(
+            "the root filesystem is an overlay and {} is on it, so settings and certificates will be lost at the next boot; see pi/setup-overlay.sh",
+            cfg.state_file.display()
+        );
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), String> {
     let args = Args::parse();
@@ -114,6 +150,8 @@ async fn main() -> Result<(), String> {
     let encoder = FlacEncoder::new()?;
     let streaminfo = encoder.streaminfo_bytes()?;
     let audio_init = fmp4::init_segment(&streaminfo);
+
+    warn_if_writes_are_discarded(&cfg);
 
     // The settings pages write here, so the file is the source of truth for
     // anything they can change; the TOML only supplies the defaults.

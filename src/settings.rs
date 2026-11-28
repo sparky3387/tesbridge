@@ -154,24 +154,54 @@ impl Settings {
             }
         };
 
-        if let Err(e) = std::fs::write(path, json) {
-            log::error!("cannot write {}: {e}", path.display());
+        // Written beside the real file and renamed over it, because the power
+        // here goes away with the car and without warning. A write straight
+        // over the file can be interrupted halfway, and a half written file
+        // reads as corrupt - which costs the certificate hostname, the DNS
+        // credential and every setting the pages have changed. A rename is
+        // atomic, so a reader sees either the old file or the new one.
+        let temporary = path.with_extension("json.new");
+
+        if let Err(e) = Self::write_private(&temporary, &json) {
+            log::error!("cannot write {}: {e}", temporary.display());
+            let _ = std::fs::remove_file(&temporary);
             return;
         }
 
-        // The file holds a DNS API credential, so it is not world readable.
-        // Set after the write rather than before: the contents are what need
-        // protecting, and a failure here is worth saying out loud.
+        if let Err(e) = std::fs::rename(&temporary, path) {
+            log::error!("cannot replace {}: {e}", path.display());
+            let _ = std::fs::remove_file(&temporary);
+            return;
+        }
+
+        // The rename is only durable once the directory entry is, which on a
+        // card that can lose power mid-sentence is worth the syscall.
+        if let Some(directory) = path.parent()
+            && let Ok(handle) = std::fs::File::open(directory)
+        {
+            let _ = handle.sync_all();
+        }
+    }
+
+    /// Write the file with the contents already private, rather than
+    /// tightening the permissions afterwards: it holds a DNS API credential,
+    /// and the gap between the two would be world readable.
+    fn write_private(path: &Path, json: &str) -> std::io::Result<()> {
+        use std::io::Write;
+
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
-                log::error!(
-                    "cannot restrict permissions on {}, which holds a dns api token: {e}",
-                    path.display()
-                );
-            }
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
+
+        let mut file = options.open(path)?;
+        file.write_all(json.as_bytes())?;
+        // Without this the rename below can land before the contents do, and
+        // a power cut in between leaves an empty file where the settings were.
+        file.sync_all()
     }
 
     /// The protocol enum for the configured resolution.

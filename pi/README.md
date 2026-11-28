@@ -194,6 +194,41 @@ exactly why it is read from the kernel rather than typed. The script also sets
 `cloned-mac-address permanent`, so NetworkManager cannot randomise the address
 out from under a session that has already told the phone what to look for.
 
+## Surviving the power going away
+
+The Pi is powered from a car USB port, which stops without warning when the
+car sleeps. What that corrupts is the SD card, mounted read-write.
+
+`setup-overlay.sh` deals with it in the only order that is safe. First it
+moves `/etc/tesbridge` and `/var/lib/tesbridge` - the configuration, the
+certificate and the stored settings - onto a filesystem of their own, bound
+back into place through `/etc/fstab`. Then it turns the root filesystem into
+an overlay, so nothing the running system writes ever reaches the card.
+
+```sh
+sudo ./pi/setup-overlay.sh                            # what is the state now
+sudo DATA_DEV=/dev/sda1 FORMAT=1 ./pi/setup-overlay.sh
+sudo reboot
+```
+
+Doing it the other way round is the trap the script exists to prevent. An
+overlay on its own discards every write at the next boot, so a certificate
+renewed overnight and every setting changed through the web pages would be
+gone by morning with nothing to say so. The script refuses while those two
+directories are still on the root filesystem, and the bridge logs an error at
+startup if it ever finds itself running that way.
+
+The data device is usually a USB stick or SSD. A second partition on the card
+would do, but the root filesystem has already expanded to fill the card by the
+time anyone runs this, so that has to be arranged when the card is flashed.
+
+`--off` puts the card back to read-write if something needs installing.
+
+What the overlay does not cover is the settings file itself, which lives on
+the writable filesystem by design. That is why it is written to a temporary
+file and renamed over the old one: a rename is atomic, so an interrupted write
+loses the change that was in flight rather than the file.
+
 ## What wireless Android Auto needs beyond this
 
 A phone will not start wireless projection just because the head unit
