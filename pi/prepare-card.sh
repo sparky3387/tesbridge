@@ -8,11 +8,13 @@
 # the card on first boot. Here there is, because a filesystem that is not
 # mounted can be shrunk.
 #
-# Needs only what a Debian base image already carries, so it runs as root in a
-# container rather than asking for root on the machine holding the card:
+# Runs as root in a container rather than asking for root on the machine
+# holding the card. A Debian base image carries everything but sfdisk, which
+# Debian ships in `fdisk` rather than in util-linux:
 #
-#   docker run --rm --privileged -v /dev:/dev -v "$PWD/pi:/pi" debian:bookworm-slim \
-#       sh /pi/prepare-card.sh /dev/sdX
+#   docker run --rm --privileged -v /dev:/dev -v "$PWD/pi:/pi:ro" \
+#       debian:bookworm-slim sh -c \
+#       'apt-get update -qq && apt-get install -y -qq fdisk && sh /pi/prepare-card.sh /dev/sdX'
 #
 #   DRY=1 ...        work out the sizes and change nothing
 #   SIZE=2048 ...    a larger data partition, in MiB (1024 by default)
