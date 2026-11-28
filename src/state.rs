@@ -104,10 +104,12 @@ struct Primer {
 }
 
 impl Primer {
-    /// Roughly a minute of the stream at the rate Android Auto actually sends.
-    /// Long enough to cover the gaps between its keyframes, small enough that
-    /// a phone which stops sending them cannot grow this without bound.
-    const MAX_TAIL: usize = 4 * 1024 * 1024;
+    /// Android Auto is miserly with keyframes - measured here, one at the start
+    /// of a session and then nothing for over a minute - and there is no way to
+    /// ask it for another, so this has to cover a long gap. Around seven
+    /// minutes at the rate it actually sends, and a hard ceiling on what one
+    /// session can hold.
+    const MAX_TAIL: usize = 32 * 1024 * 1024;
 }
 
 impl VideoHub {
