@@ -173,6 +173,12 @@ async fn gps_stream(state: Arc<AppState>, mut socket: WebSocket) {
 
         match serde_json::from_str::<LocationUpdate>(text.as_str()) {
             Ok(update) => {
+                // The car's clock, arriving for free with every fix. On a Pi
+                // with no battery on its real time clock it is the only
+                // source there is.
+                if let Some(taken_at) = update.taken_at() {
+                    crate::clock::accept(taken_at);
+                }
                 if let Some((latitude, longitude)) = update.position() {
                     state.record_fix(latitude, longitude).await;
                     // Cheap, and it means driving into the evening flips the

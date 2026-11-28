@@ -28,6 +28,12 @@ fn number(value: &str) -> Option<f64> {
 }
 
 impl LocationUpdate {
+    /// When the fix was taken, in milliseconds since the Unix epoch, by the
+    /// clock of the browser that sent it.
+    pub fn taken_at(&self) -> Option<f64> {
+        number(&self.timestamp)
+    }
+
     /// The position, if this update carries a usable one.
     pub fn position(&self) -> Option<(f64, f64)> {
         Some((number(&self.latitude)?, number(&self.longitude)?))

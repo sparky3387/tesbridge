@@ -6,7 +6,7 @@
 //! such wire here, so dusk is either worked out from where the car is or taken
 //! from the hours the operator nominated.
 
-use chrono::{Datelike, Local, TimeZone, Timelike, Utc};
+use chrono::{Datelike, Local, TimeZone, Timelike};
 
 /// Civil twilight: the sun six degrees below the horizon. This is the point
 /// street lights come on and a car's headlights are expected, and it is late
@@ -61,10 +61,13 @@ pub fn in_clock_night(minutes: u32, start: u32, end: u32) -> bool {
     }
 }
 
-/// Minutes past midnight, in the Pi's own time zone.
-pub fn local_minutes_now() -> u32 {
-    let now = Local::now();
-    now.hour() * 60 + now.minute()
+/// Minutes past midnight in local time, for a moment given in seconds since
+/// the Unix epoch.
+pub fn local_minutes(unix_seconds: i64) -> u32 {
+    match Local.timestamp_opt(unix_seconds, 0).single() {
+        Some(local) => local.hour() * 60 + local.minute(),
+        None => 0,
+    }
 }
 
 /// Whether the sun is below civil twilight at a position, at a moment given
@@ -109,11 +112,6 @@ fn solar_altitude(latitude: f64, longitude: f64, unix_seconds: i64) -> f64 {
     (latitude.sin() * declination.sin() + latitude.cos() * declination.cos() * hour_angle.cos())
         .asin()
         .to_degrees()
-}
-
-/// Seconds since the Unix epoch.
-pub fn now_seconds() -> i64 {
-    Utc::now().timestamp()
 }
 
 /// A readable form of a moment, for the log line that reports a change.

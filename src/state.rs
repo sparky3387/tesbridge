@@ -395,15 +395,17 @@ impl AppState {
         let source = night::Source::parse(&settings.night_source);
         let fix = *self.last_fix.read().await;
 
+        let now = crate::clock::now_seconds();
+
         if source == night::Source::Dusk
             && let Some((latitude, longitude)) = fix
         {
-            return night::is_dark_at(latitude, longitude, night::now_seconds());
+            return night::is_dark_at(latitude, longitude, now);
         }
 
         let start = night::parse_time(&settings.night_start).unwrap_or(18 * 60);
         let end = night::parse_time(&settings.night_end).unwrap_or(6 * 60);
-        night::in_clock_night(night::local_minutes_now(), start, end)
+        night::in_clock_night(night::local_minutes(now), start, end)
     }
 
     /// Tell the phone whether it is dark, if that has changed since the last
@@ -426,7 +428,7 @@ impl AppState {
         log::info!(
             "telling the phone it is {} at {}",
             if night { "night" } else { "daylight" },
-            night::describe(night::now_seconds()),
+            night::describe(crate::clock::now_seconds()),
         );
 
         let mut mode = android_auto::Wifi::NightMode::new();

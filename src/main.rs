@@ -11,6 +11,7 @@ mod acme;
 mod annexb;
 mod audio;
 mod bridge;
+mod clock;
 mod config;
 mod flac;
 mod fmp4;

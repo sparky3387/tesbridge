@@ -86,9 +86,13 @@ without a reconnect.
     credentials editable on the existing Network settings page.
   - Trigger renewal and the time sync explicitly rather than hoping the timer
     fires inside the window.
-- **An RTC battery** on the Pi 5's connector keeps the clock across the power
-  cut, which both the dusk calculation and `acme.sh` depend on. Trickle
-  charging is off by default and has to be enabled or the cell flattens.
+- **The clock now comes from the car** when NTP has not spoken: every location
+  update carries the moment the fix was taken by the browser's clock, and the
+  bridge sets the system clock from it once the disagreement passes a minute.
+  An RTC battery on the Pi 5's connector would still be better - it is right
+  from boot rather than from the first fix, and works with GPS switched off -
+  and trickle charging is off by default, so it has to be enabled or the cell
+  flattens.
 
 ### Setup and first run
 

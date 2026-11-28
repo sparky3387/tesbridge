@@ -177,6 +177,7 @@ a handful that Android Auto only reads during service discovery:
 |---|---|
 | resolution, frame rate, density | Display |
 | driver position, theme, hidden status bar elements | Head Unit |
+| night mode, and the hours it uses | Head Unit |
 | hostname, contact address, DNS token, staging | Certificate |
 
 Because the protocol reads those once per session, changing one drops the
@@ -185,7 +186,8 @@ reconnects on its own, over USB in a couple of seconds. The frontend says as
 much when you change one.
 
 The display three take effect immediately that way - a density change is visible
-on the next frame.
+on the next frame. The night settings are read continuously rather than at
+session start, so they apply without the phone going anywhere.
 
 **Driver position needs more than the field it is sent in.** Field 6 of
 `ServiceDiscoveryResponse` is a four valued enum - left, right, centre,
@@ -203,13 +205,26 @@ configuration's `UiConfig` instead, which is where current Android Auto puts
 them; the old `hide_clock` sat at a `ServiceDiscoveryResponse` field the phone
 no longer defines, which is why it did nothing.
 
-The element list has a version gate on it. Android Auto only reads it when the
-head unit asked for protocol version 4.3 or newer, and the crate asks for 1.1,
-so the phone takes the legacy path instead and derives the clock, phone signal
-and battery from `ServiceDiscoveryResponse.session_configuration` as masks 1,
-2 and 4. The bridge sends both forms from the same setting, so it works either
-way without having to claim a protocol version it does not implement. Not yet
-tried against a phone.
+The element list has a version gate on it: Android Auto only reads it when the
+head unit asked for protocol version 4.3 or newer. The bridge asks for 6.1,
+which is what a current head unit asks for, and also sends the legacy form -
+the clock, phone signal and battery as masks 1, 2 and 4 in
+`ServiceDiscoveryResponse.session_configuration` - from the same setting, so
+it works either way. In practice the clock does disappear when asked for;
+battery and phone signal are sent, parsed, and ignored by the phone.
+
+**Night is a sensor, not a clock.** Android Auto's automatic theme and the
+night palette navigation apps draw with both follow the head unit's night
+sensor, which in a car is a wire from the headlight circuit. The bridge
+declares that sensor and answers it either from civil twilight at the car's
+last reported position, or from a pair of local times - a setting, because a
+car that shares no position still needs an answer.
+
+Which also solves the clock. A Pi without a battery on its real time clock
+boots at whatever time it last shut down, and has no internet in a car to
+correct that from. Every location update the browser sends carries the moment
+the fix was taken by the car's own clock, so the bridge takes the time from
+there when NTP has had no chance to speak.
 
 `[video]` also carries letterboxing margins and content insets for a panel
 whose aspect ratio is not one Android Auto offers. Both default to zero,
