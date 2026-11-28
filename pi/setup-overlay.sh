@@ -126,10 +126,31 @@ EOF
         exit 1
     fi
 
+    # raspi-config installs the overlayroot package on the way past, and a Pi
+    # in a car has no internet to install it from - but it writes the kernel
+    # command line and returns success either way. The result is a card that
+    # boots with overlayroot=tmpfs and nothing to act on it: no protection,
+    # and nothing to say so. Check for it here instead.
+    if ! dpkg -s overlayroot >/dev/null 2>&1; then
+        cat >&2 <<EOF
+Refusing to enable the overlay: the overlayroot package is not installed, and
+raspi-config would write the kernel command line anyway and report success.
+
+It needs a route to the internet, once:
+
+    sudo apt-get install overlayroot
+EOF
+        exit 1
+    fi
+
     # The bridge is stopped first so that its settings file is closed and
     # complete before the filesystem underneath it stops accepting writes.
     systemctl stop tesbridge 2>/dev/null || true
     raspi-config nonint enable_overlayfs
+
+    if ! overlay_next; then
+        die "raspi-config reported success but the kernel command line is unchanged"
+    fi
     say "overlay enabled; reboot for it to take effect"
 }
 
