@@ -136,6 +136,34 @@ natively and cross compiles, so this is minutes rather than the hour an
 emulated arm64 build takes. `nix build` does the same job and also installs
 `web/` to `share/tesbridge/web`.
 
+### A card image, rather than a card you prepare
+
+`pi/make-image.sh` turns that binary into something to write to a card and
+forget about:
+
+```sh
+docker run --rm --privileged -v /dev:/dev -v "$PWD:/src" -w /src \
+    -e SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" -e PSK='your access point passphrase' \
+    debian:trixie-slim sh pi/make-image.sh
+```
+
+It starts from Raspberry Pi OS Lite, stages the bridge and the frontend where
+cloud-init's installer will find them, gives the bridge a partition of its own
+for the configuration, the certificate and the stored settings, and carries
+the packages a Pi with no uplink could never fetch - the overlay machinery,
+the audio stack whose HFP is what makes a phone treat this as a car, and the
+ACME client. The first boot installs all of it, makes the card read-only, and
+reboots into a working head unit.
+
+Two sizes it decides rather than discovers: the root filesystem is grown here
+instead of on first boot, because Pi OS would otherwise expand it over the
+data partition, and the data partition is 1 GiB (`DATA_SIZE`, `ROOT_EXTRA`).
+`PI_HOSTNAME`, `COUNTRY`, `TIMEZONE` and `PASSWORD` cover the rest.
+
+An existing card can be converted instead of reflashed: `pi/prepare-card.sh`
+carves the data partition out of one that is already running, with the card
+out of the Pi.
+
 The load is light: video never transcodes, and FLAC at this block size costs a
 percent or two of one core. The access point and Bluetooth stack are the parts
 worth tuning.

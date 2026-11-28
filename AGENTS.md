@@ -23,8 +23,18 @@ hardware, and what is still open.
 ```sh
 docker build --target artifact --output type=local,dest=dist .   # Pi binary + web
 nix develop && cargo run -- --config tesbridge.toml              # on this machine
-nix develop && cargo test                                        # 50 unit tests
+nix develop && cargo test                                        # unit tests
+
+# a card image, from that binary - privileged because it owns a loop device
+docker run --rm --privileged -v /dev:/dev -v "$PWD:/src" -w /src \
+    -e SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" -e PSK=... \
+    debian:trixie-slim sh pi/make-image.sh
 ```
+
+The image builder has to run in a container of the same Debian release as the
+base image, because it stages that release's packages for the Pi to install
+offline; it says so and leaves them out rather than mixing releases. There is
+no arm64 emulation involved, so the container is whatever this machine is.
 
 The Docker build is the portable one and needs nothing installed but Docker. It
 produces a binary with the ordinary `/lib/ld-linux-aarch64.so.1` interpreter;
@@ -119,10 +129,11 @@ without a reconnect.
   failure mode - settings and certificates silently discarded at every boot -
   looks exactly like everything working. The bridge logs an error at startup
   if it ever finds itself in that state anyway.
-- **It needs a device to move the data to**, which in practice means a USB
-  stick or SSD: the root filesystem has already filled the card by the time
-  anyone runs this, and a second partition has to be made at flashing time.
-  Worth folding into whatever prepares the card.
+- A fresh card comes out of `pi/make-image.sh` already partitioned, with the
+  overlay packages aboard so the first boot can enable it offline.
+  `pi/prepare-card.sh` converts an existing card instead, out of the Pi,
+  because a root filesystem that has expanded to fill the card can only be
+  shrunk while it is unmounted.
 - A **supercapacitor hold-up board** would allow a deliberate shutdown, which
   the overlay makes unnecessary rather than impossible. A lithium power bank
   is the wrong shape for a car: it cannot signal the power loss, it keeps

@@ -19,8 +19,15 @@ BIN=target/aarch64-unknown-linux-gnu/release/tesbridge
 
 cd "$ROOT"
 
-echo "stage: building for aarch64"
-nix develop .#cross-aarch64 --command cargo build --release
+# The image builder has already produced a binary, in a container with no Nix
+# in it, so it hands one over rather than asking for another.
+if [ -n "${PREBUILT:-}" ]; then
+    echo "stage: using $PREBUILT"
+    BIN="$PREBUILT"
+else
+    echo "stage: building for aarch64"
+    nix develop .#cross-aarch64 --command cargo build --release
+fi
 
 # nixpkgs' compiler wrapper hands the linker a `-dynamic-linker` inside the
 # store, so the binary names an interpreter that exists only here. Debian never
@@ -39,7 +46,11 @@ patch() {
         nix run nixpkgs#patchelf -- "$@"
     fi
 }
-patch --set-interpreter /lib/ld-linux-aarch64.so.1 --remove-rpath "$BIN"
+# A binary built in the container already names Debian's loader, and patchelf
+# is not in there to ask again.
+if ! head -c 4096 "$BIN" | grep -aq "/lib/ld-linux-aarch64.so.1"; then
+    patch --set-interpreter /lib/ld-linux-aarch64.so.1 --remove-rpath "$BIN"
+fi
 
 echo "stage: copying to $DEST"
 mkdir -p "$DEST"

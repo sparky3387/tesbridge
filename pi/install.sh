@@ -39,6 +39,23 @@ else
 fi
 install -Dm644 "$SRC/tesbridge.service" /etc/systemd/system/tesbridge.service
 
+# --- packages the image carries ----------------------------------------------
+
+# A Pi in a car has no uplink, so anything apt would have fetched has to
+# arrive on the card. The image builder puts the overlay machinery here,
+# because enabling the overlay without it writes a kernel command line that
+# nothing acts on - protection that is not there and does not say so.
+for dir in "$SRC/debs" /opt/tesbridge/debs; do
+    ls "$dir"/*.deb >/dev/null 2>&1 || continue
+    say "installing the packages staged in $dir"
+    # Twice, because dpkg installs in the order given and the order given is
+    # alphabetical: the second pass configures whatever the first left
+    # waiting for a dependency it had not reached yet.
+    dpkg -i "$dir"/*.deb >/dev/null 2>&1
+    dpkg -i "$dir"/*.deb >/dev/null 2>&1 ||
+        say "some staged packages did not install; carrying on"
+done
+
 # --- the access point --------------------------------------------------------
 
 # Read back from the installed config rather than the staged one, so that an
@@ -146,5 +163,17 @@ say "enabling the service"
 systemctl daemon-reload
 systemctl enable tesbridge.service
 systemctl restart tesbridge.service
+
+# --- the card ----------------------------------------------------------------
+
+# The power stops with the car, so the card is read-only in normal running.
+# Only once what the bridge writes is on a filesystem of its own, which the
+# image builder arranges and setup-overlay.sh checks for itself.
+if [ -x "$SRC/setup-overlay.sh" ] && mountpoint -q /mnt/tesbridge; then
+    if [ "$(raspi-config nonint get_overlay_conf)" != 0 ]; then
+        sh "$SRC/setup-overlay.sh" --on ||
+            say "the overlay is not on; the card is being written"
+    fi
+fi
 
 say "done; frontend on http://${USB_ADDR%/*}:8080/ over the usb cable"
