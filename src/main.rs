@@ -63,8 +63,18 @@ struct Args {
 async fn main() -> Result<(), String> {
     let args = Args::parse();
 
+    // The patched rustls-webpki logs certificate parsing at error level, seven
+    // lines every time it inspects one - which is every TLS handshake, both
+    // the phone's and the browser's. Left alone it is most of the journal and
+    // it buries anything that matters. Only a default: naming webpki in
+    // --log-level overrides this.
+    let mut filters = args.log_level.clone();
+    if !filters.contains("webpki") {
+        filters.push_str(",webpki=off");
+    }
+
     env_logger::Builder::new()
-        .parse_filters(&args.log_level)
+        .parse_filters(&filters)
         .format_timestamp_millis()
         .init();
 
