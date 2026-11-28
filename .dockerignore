@@ -1,0 +1,7 @@
+/target
+/dist
+/result
+/result-*
+.git
+core.*
+tesbridge-state.json

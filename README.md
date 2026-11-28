@@ -121,9 +121,20 @@ whether a problem is wireless or protocol.
 
 Nothing is Pi-specific beyond the device info page, which reads
 `/proc/device-tree/model`, `/sys/class/thermal/thermal_zone0/temp` and
-`/proc/cpuinfo`. Build with `nix build`, which also installs `web/` to
-`share/tesbridge/web`, or cross-build with `cargo-zigbuild` for
-`aarch64-unknown-linux-gnu`.
+`/proc/cpuinfo`.
+
+The Pi binary builds anywhere Docker runs, which is the one way that needs
+nothing installed but Docker itself:
+
+```sh
+docker build --target artifact --output type=local,dest=dist .
+```
+
+That leaves `dist/tesbridge`, an aarch64 binary linked against the ordinary
+`/lib/ld-linux-aarch64.so.1`, and `dist/web` beside it. The toolchain runs
+natively and cross compiles, so this is minutes rather than the hour an
+emulated arm64 build takes. `nix build` does the same job and also installs
+`web/` to `share/tesbridge/web`.
 
 The load is light: video never transcodes, and FLAC at this block size costs a
 percent or two of one core. The access point and Bluetooth stack are the parts

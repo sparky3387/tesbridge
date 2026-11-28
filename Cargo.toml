@@ -56,11 +56,9 @@ tower-http = { version = "0.6", features = ["fs", "set-header", "trace"] }
 [patch.crates-io]
 rustls-webpki = { git = "https://github.com/uglyoldbob/webpki", rev = "94030fb9fbebf9a2fe53167d53624f4f2a6dd704" }
 
-# TEMPORARY, and the reason `nix build` will not reproduce right now: a local
-# checkout of the pinned revision, on a `tesbridge-fixes` branch that merges
-# six changes found while testing against a real phone and building for the Pi.
-# Each sits on its own branch off upstream master so it can be offered as a
-# separate pull request:
+# The six changes found while testing against a real phone, plus the blended
+# ui config that makes the driver position stick, each on its own branch off
+# upstream master so it can be offered as a separate pull request:
 #
 #   fix-audio-ack        the audio channels acknowledge media indications,
 #                        without which the phone stops after `max_unacked`
@@ -75,17 +73,23 @@ rustls-webpki = { git = "https://github.com/uglyoldbob/webpki", rev = "94030fb9f
 #   feat-ui-config       the video configuration carries margins, content
 #                        insets, a theme and the status bar elements the head
 #                        unit draws for itself, replacing the dead hide_clock
+#   feat-blended-ui      and a blended ui config alongside them, without which
+#                        the phone rewrites the driver position to right hand
+#                        drive whatever the head unit reported
 #   feat-fuel-types      the sensor channel declares the vehicle's fuel types
 #                        and charging connectors, which is what lets navigation
 #                        route via compatible chargers
-#   fix-rfcomm-channel   the Android Auto bluetooth service has to sit on a
-#                        channel HFP has not already taken
-#   feat-video-focus     a head unit can take video focus unprompted, which is
-#                        the only way to ask the phone for a key frame
+#   feat-gal-version     ask for GAL 6.1, the version a current head unit asks
+#                        for, which is what makes the ui config live at all
+#   feat-headunit-info   identify the head unit in the CarInfo message recent
+#                        Android Auto actually reads
+#   feat-video-focus     let a head unit take video focus without being asked,
+#                        which is how a key frame is prompted for
 #
-# Replace with an upstream revision or a pinned fork once they land.
+# `tesbridge-fixes` is those branches merged. Pinned by revision so a build
+# here is the same build anywhere - in a container, in CI, or on the Pi.
 [patch."https://github.com/uglyoldbob/android-auto.git"]
-android-auto = { path = "../android-auto" }
+android-auto = { git = "https://github.com/sparky3387/android-auto.git", rev = "4f281a317214c781a806bb822c2fb52909911742" }
 
 [profile.release]
 opt-level = 2

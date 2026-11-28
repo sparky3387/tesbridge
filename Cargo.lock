@@ -69,6 +69,7 @@ dependencies = [
 [[package]]
 name = "android-auto"
 version = "0.3.8"
+source = "git+https://github.com/sparky3387/android-auto.git?rev=4f281a317214c781a806bb822c2fb52909911742#4f281a317214c781a806bb822c2fb52909911742"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
