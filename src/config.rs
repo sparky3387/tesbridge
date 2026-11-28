@@ -24,6 +24,9 @@ pub struct Config {
     pub head_unit: HeadUnitConfig,
     /// Wireless (Bluetooth handshake + Wi-Fi AP) settings.
     pub wireless: WirelessConfig,
+    /// TLS for the frontend, which the browser needs before it will hand over
+    /// geolocation.
+    pub tls: TlsConfig,
     /// Accept wired USB connections as well as wireless ones.
     pub usb: bool,
 }
@@ -38,6 +41,7 @@ impl Default for Config {
             audio: AudioConfig::default(),
             head_unit: HeadUnitConfig::default(),
             wireless: WirelessConfig::default(),
+            tls: TlsConfig::default(),
             usb: true,
         }
     }
@@ -214,6 +218,44 @@ impl Default for HeadUnitConfig {
             // treats them as a separate connector.
             fuel_types: vec!["electric".to_string()],
             ev_connectors: vec!["nacs".to_string(), "supercharger".to_string()],
+        }
+    }
+}
+
+/// TLS for the frontend.
+///
+/// Serving over https is not about privacy here - the only network involved is
+/// the one the bridge handed the phone. It is that browsers refuse
+/// `navigator.geolocation` outside a secure context, and that is where the GPS
+/// the phone navigates by comes from. Over plain http the position is simply
+/// never offered, with no error the user would notice.
+///
+/// Both files have to be named for TLS to be used, and the certificate has to
+/// be one the browser already trusts, which in a car means a real certificate
+/// for a real name rather than something self signed.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TlsConfig {
+    /// PEM certificate chain, leaf first.
+    pub cert: Option<PathBuf>,
+    /// PEM private key, PKCS#8 or RSA.
+    pub key: Option<PathBuf>,
+}
+
+impl TlsConfig {
+    /// The certificate and key, if both are configured and present.
+    pub fn pair(&self) -> Option<(PathBuf, PathBuf)> {
+        match (&self.cert, &self.key) {
+            (Some(cert), Some(key)) => Some((cert.clone(), key.clone())),
+            (Some(_), None) => {
+                log::error!("[tls] names a cert but no key, so http is served instead");
+                None
+            }
+            (None, Some(_)) => {
+                log::error!("[tls] names a key but no cert, so http is served instead");
+                None
+            }
+            (None, None) => None,
         }
     }
 }

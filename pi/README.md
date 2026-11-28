@@ -263,9 +263,29 @@ in the Windows backend. Adding client-role profiles and `ConnectProfile` there
 is the eventual fix, and would spare a car Pi from needing an audio stack it
 otherwise has no use for.
 
-**The onboard radio cannot usefully be an access point and a client at the same
-time.** The Broadcom chip in the Pi 5 nominally supports it, but AP+STA shares
-one channel and one antenna chain, and in practice the access point drops
-clients whenever the station side scans. For a Pi in a car this does not matter -
-there is no other network to join. For a Pi on a bench that also wants internet,
-give it ethernet and leave `wlan0` to the access point.
+**The onboard radio can be an access point and a client at once, but only on
+one channel.** The BCM4345/6 says so itself:
+
+```
+* #{ managed } <= 2,               ... #channels <= 2
+* #{ managed } <= 1, #{ AP } <= 1, ... #channels <= 1
+```
+
+Two stations may span two channels; an access point and a station may not. So
+joining another network means the access point moves to that network's channel,
+and what that costs depends on the channel:
+
+| the other network | effect |
+|---|---|
+| 5 GHz, same channel as the access point | nothing, it just works |
+| 5 GHz, another non-DFS channel | access point moves; phone and car drop briefly |
+| 5 GHz DFS channel | an access point may not transmit there at all |
+| 2.4 GHz | access point follows, and **wireless Android Auto stops working** |
+
+The last row is the one that matters: a phone will not project to a 2.4 GHz
+head unit, so joining a 2.4 GHz network does not degrade Android Auto, it
+disables it.
+
+A second radio sidesteps all of it - a USB Wi-Fi dongle as the station leaves
+`wlan0` to the access point on whatever channel it likes. On a bench, ethernet
+does the same for less money.

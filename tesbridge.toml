@@ -92,6 +92,19 @@ fuel_types = ["electric"]
 # roadster.
 ev_connectors = ["nacs", "supercharger"]
 
+# Serving the frontend over https. Not for privacy - the only network involved
+# is the one the bridge handed the phone - but because browsers refuse to share
+# their location outside a secure context, and that location is the only GPS the
+# phone gets. Over plain http it is never offered and nothing reports an error.
+#
+# The certificate has to be one the car already trusts, so a real certificate
+# for a real name. See pi/README.md: a public A record for the name pointing at
+# the access point's address, and a DNS-01 certificate, since nothing here is
+# reachable from the internet.
+[tls]
+#cert = "/etc/tesbridge/fullchain.pem"
+#key = "/etc/tesbridge/privkey.pem"
+
 [wireless]
 # Offer wireless Android Auto over Bluetooth. Needs a Bluetooth adapter and a
 # running access point; tesbridge does not create the access point itself.

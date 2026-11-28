@@ -24,6 +24,11 @@ rustls = { version = ">=0.23.24, <0.23.44", features = ["ring"] }
 
 async-trait = "0.1.88"
 axum = { version = "0.8", features = ["ws"] }
+# Serves the frontend over TLS. The Tesla browser needs a secure context for
+# geolocation, which is what the GPS channel is fed from, so without this the
+# phone gets no position. rustls rather than openssl because the Android Auto
+# side already pulls rustls in.
+axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
 bytes = "1.10"
 clap = { version = "4.5", features = ["derive"] }
 env_logger = "0.11"

@@ -119,17 +119,48 @@ async fn main() -> Result<(), String> {
 
     tokio::spawn(audio::run(state.clone(), encoder));
 
-    let listener = tokio::net::TcpListener::bind(cfg.listen)
-        .await
-        .map_err(|e| format!("cannot bind {}: {e}", cfg.listen))?;
-    log::info!("frontend available on http://{}/", cfg.listen);
-
     let app = http::router(state.clone());
-    tokio::spawn(async move {
-        if let Err(e) = axum::serve(listener, app).await {
-            log::error!("web server stopped: {e}");
+    match cfg.tls.pair() {
+        Some((cert, key)) => {
+            // Loaded before the listener binds, so a bad path or an unreadable
+            // key is a startup error rather than a connection that fails later
+            // for reasons nobody can see from the car.
+            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
+                .await
+                .map_err(|e| {
+                    format!(
+                        "cannot load the certificate {} and key {}: {e}",
+                        cert.display(),
+                        key.display()
+                    )
+                })?;
+            log::info!("frontend available on https://{}/", cfg.listen);
+            let listen = cfg.listen;
+            tokio::spawn(async move {
+                if let Err(e) = axum_server::bind_rustls(listen, tls)
+                    .serve(app.into_make_service())
+                    .await
+                {
+                    log::error!("web server stopped: {e}");
+                }
+            });
         }
-    });
+        None => {
+            let listener = tokio::net::TcpListener::bind(cfg.listen)
+                .await
+                .map_err(|e| format!("cannot bind {}: {e}", cfg.listen))?;
+            log::info!("frontend available on http://{}/", cfg.listen);
+            log::warn!(
+                "no tls, so the browser will refuse to share its location and the \
+                 phone will have no gps; see [tls] in the configuration"
+            );
+            tokio::spawn(async move {
+                if let Err(e) = axum::serve(listener, app).await {
+                    log::error!("web server stopped: {e}");
+                }
+            });
+        }
+    }
 
     let bluetooth = if cfg.wireless.enabled {
         match open_bluetooth().await {
