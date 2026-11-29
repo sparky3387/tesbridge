@@ -433,8 +433,13 @@
     .settings-layout {
       display: grid;
       grid-template-columns: var(--settings-sidebar-width) 1fr;
+      /* One row, exactly as tall as the panel. Left to size itself the row
+         grows to the height of the longest settings page, so the whole panel
+         scrolls as one piece: the menu slides away with the content, and
+         nothing inside ever has a height to scroll against. */
+      grid-template-rows: minmax(0, 1fr);
       height: 100%;
-      min-height: 100%;
+      min-height: 0;
     }
 
     #settings-sidebar {
@@ -482,6 +487,7 @@
 
     .settings-content-wrap {
       min-width: 0;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       height: 100%;
@@ -510,6 +516,11 @@
     }
 
     #settings-content {
+      /* The one thing on the page that scrolls. min-height: 0 is what lets it
+         be shorter than its contents; without it a flex item refuses to go
+         below its content's height and the overflow has nowhere to happen. */
+      flex: 1;
+      min-height: 0;
       overflow: auto;
       padding: 16px;
       width: 100%;
@@ -967,6 +978,13 @@
 
       .settings-layout {
         grid-template-columns: 1fr;
+        /* The menu strip takes the height it needs and the content takes the
+           rest. Two self-sizing rows instead would hand the whole panel to
+           the content, because a scrolling box is allowed to shrink to
+           nothing - the menu ends up a sliver with its buttons clipped
+           inside, which reads as the two halves sitting on top of each
+           other. */
+        grid-template-rows: auto minmax(0, 1fr);
       }
 
       #settings-sidebar {

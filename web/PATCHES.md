@@ -79,6 +79,17 @@
   belongs to a full Tesla Android install and the bridge has no on-device
   updater.
 
+## `css/app.css`
+
+- The settings page is given a height to scroll inside. `.settings-layout` now
+  names its rows, so the grid is as tall as the panel rather than as tall as the
+  longest settings section, and `#settings-content` is the one box that
+  scrolls. Before this the whole panel scrolled as a single piece - the menu
+  slid away with the content on a wide screen, and on a narrow one the menu was
+  squeezed to a 21 pixel sliver with its buttons clipped inside it, which looks
+  for all the world like the two halves of the page sitting on top of each
+  other. Generic: nothing here is specific to this bridge.
+
 ## `index.html`
 
 - The bottom navigation says "Android Auto" rather than "Android OS": the home
