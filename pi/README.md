@@ -176,9 +176,41 @@ reason if it does not.
 
 `install.sh` calls `setup-ap.sh` to create it, and it can also be run on its
 own. Wireless Android Auto needs **5 GHz** - a phone will
-refuse a 2.4 GHz-only head unit - so the script asks for band `a` on channel 36
+refuse a 2.4 GHz-only head unit - so the script asks for band `a` on channel 149
 and sets the regulatory domain first, without which the radio never comes up on
 5 GHz at all.
+
+Two details of that profile are there because of the car rather than the phone,
+and both present as a network the car simply does not list:
+
+- **The channel has to be one the car's region allows.** A Tesla lists only the
+  5 GHz channels in its own table and ignores everything else - not weak, not
+  refused, absent. The table is in the owner's manual under Wi-Fi, and it
+  differs by region and by car: the one this was built against allows 100-140
+  and 149-165 and *not* 36-48, which is the opposite of what the generic
+  manual page says. If the network does not appear, read the car's own copy.
+- **`pmf` is disabled.** Left at NetworkManager's default the profile comes up
+  as a WPA2/WPA3 transition access point - a phone reports it as WPA3-Personal
+  and joins over SAE quite happily, while a car whose wifi predates WPA3 does
+  not list it at all.
+
+## What the car checks before it will keep a network
+
+A Tesla will not stay on a network that cannot prove the internet is there, and
+its browser will not open a private address. `setup-offline.sh` answers both,
+and runs on every boot from `tesbridge-offline.service`; the long version is in
+the comments at the top of that script. In short:
+
+- The names the car checks - `connman.vn.tesla.services` and friends - resolve
+  to an address this Pi answers for, and `online-check.py` answers them with
+  the one header connman wants. Without this the car reports "The Internet is
+  unreachable", releases its lease and leaves.
+- The name on the certificate resolves to a second such address. Both are in
+  `203.0.113.0/24`, reserved for documentation and so owned by nobody, and a
+  nat rule sends them straight back to the access point's own address.
+
+The frontend is then reached at `https://<the certificate's name>/`, which is
+also what gets the browser to share its location.
 
 ```sh
 sudo PSK='something-better' ./pi/setup-ap.sh

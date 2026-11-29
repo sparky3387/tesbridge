@@ -55,10 +55,12 @@ fi
 echo "stage: copying to $DEST"
 mkdir -p "$DEST"
 install -m755 "$BIN" "$DEST/tesbridge"
-install -m755 pi/install.sh pi/setup-ap.sh pi/setup-overlay.sh "$DEST/"
+install -m755 pi/install.sh pi/setup-ap.sh pi/setup-overlay.sh \
+    pi/setup-offline.sh pi/online-check.py "$DEST/"
 install -m644 pi/persist-paths "$DEST/"
 install -m644 pi/tesbridge.service pi/tesbridge-usb0.service \
     pi/tesbridge-btagent.service \
+    pi/tesbridge-online.service pi/tesbridge-offline.service \
     pi/nm-unmanage-usb0.conf pi/wireplumber-headless.conf \
     pi/tesbridge-cert-renew.service pi/tesbridge-cert-renew.timer "$DEST/"
 

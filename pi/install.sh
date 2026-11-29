@@ -86,6 +86,26 @@ else
     say "no [wireless] ssid, psk and ip in $CONF - skipping the access point"
 fi
 
+# --- the car's idea of the internet -------------------------------------------
+
+# A Tesla checks that the internet is there before it will keep a network, and
+# its browser will not open a private address at all. Neither is negotiable, so
+# both are answered locally; setup-offline.sh explains how.
+say "names and nat for a car that checks before it connects"
+install -Dm755 "$SRC/online-check.py" /usr/local/bin/tesbridge-online-check
+install -Dm755 "$SRC/setup-offline.sh" /usr/local/bin/tesbridge-offline
+install -Dm644 "$SRC/tesbridge-online.service" \
+    /etc/systemd/system/tesbridge-online.service
+install -Dm644 "$SRC/tesbridge-offline.service" \
+    /etc/systemd/system/tesbridge-offline.service
+systemctl daemon-reload
+systemctl enable --now tesbridge-online.service
+systemctl enable tesbridge-offline.service
+# Not --now: the access point has only just come up, and the bounce this does
+# when the names change would throw off anything that had just joined it.
+BOUNCE=0 sh /usr/local/bin/tesbridge-offline || \
+    say "offline names are not in place; the car will not reach the frontend"
+
 # --- the gadget link ---------------------------------------------------------
 
 # Owned by a systemd unit rather than NetworkManager, because this link is the

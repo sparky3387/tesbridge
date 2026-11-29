@@ -143,7 +143,11 @@ without a reconnect.
 ### The access point
 
 - 5 GHz only, which is right - a phone refuses wireless projection on a
-  2.4 GHz-only head unit. `pi/setup-ap.sh` pins channel 36.
+  2.4 GHz-only head unit. `pi/setup-ap.sh` pins channel 149, and disables
+  `pmf` so the profile is plain WPA2 rather than a WPA2/WPA3 transition access
+  point that a car will not list. Channel and band are both regional: a Tesla
+  lists only the 5 GHz channels in its own manual's table, so a network on any
+  other one is absent rather than weak.
 - **Pick the quietest channel instead of pinning one.** A consumer 802.11ac
   access point scans at boot and chooses; hostapd calls this ACS and the
   Broadcom driver on the Pi does not support it, so the choice has to be made
@@ -156,6 +160,18 @@ without a reconnect.
   follow the network it joins - see `pi/README.md`. This is what would give the
   car internet through the Pi, since the NAT for access point clients is
   already in place.
+
+### Phone calls and the microphone
+
+- **Call audio does not reach the car.** It travels over Bluetooth HFP, not
+  over any Android Auto channel, and ends at sound devices the Pi does not
+  have. The speaker half is routing the HFP stream PipeWire already receives
+  into the same WebSocket the media audio uses.
+- **There is no microphone at all**, so calls are one-ended and the voice
+  assistant has nothing to hear. The car has a microphone and the frontend now
+  has real HTTPS, so `getUserMedia` is available; the capture would feed
+  PipeWire's HFP source for calls and the crate's AV input channel for the
+  assistant. The channel handler already exists in `src/avinput.rs`.
 
 ### Protocol
 

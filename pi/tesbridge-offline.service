@@ -1,0 +1,19 @@
+[Unit]
+Description=Name and route the addresses a car needs to reach the frontend
+# Before NetworkManager, because the names are dnsmasq records and the
+# dnsmasq serving the access point reads them only when it starts. Written
+# first, nothing has to be restarted; written after, the access point has to
+# be bounced and anything already on it is thrown off.
+Before=NetworkManager.service
+After=local-fs.target
+# The frontend's name comes from what the bridge stored, so the data
+# partition carrying it has to be mounted first.
+RequiresMountsFor=/var/lib/tesbridge
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/tesbridge-offline
+
+[Install]
+WantedBy=multi-user.target
