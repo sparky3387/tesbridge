@@ -89,7 +89,7 @@ rustls-webpki = { git = "https://github.com/uglyoldbob/webpki", rev = "94030fb9f
 # `tesbridge-fixes` is those branches merged. Pinned by revision so a build
 # here is the same build anywhere - in a container, in CI, or on the Pi.
 [patch."https://github.com/uglyoldbob/android-auto.git"]
-android-auto = { git = "https://github.com/sparky3387/android-auto.git", rev = "4f281a317214c781a806bb822c2fb52909911742" }
+android-auto = { git = "https://github.com/sparky3387/android-auto.git", rev = "b28b41cc5037fbf149d9fbcfa822c3cdebc48eaa" }
 
 [profile.release]
 opt-level = 2
