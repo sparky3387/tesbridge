@@ -16,11 +16,16 @@ IFACE="${IFACE:-wlan0}"
 SSID="${SSID:-tesbridge}"
 PSK="${PSK:-change-me-please}"
 ADDR="${ADDR:-10.42.0.1/24}"
-COUNTRY="${COUNTRY:-AU}"
-# 36 is the bottom of the lower 5 GHz band: allowed indoors in AU and not a DFS
-# channel, so the radio can start transmitting immediately instead of spending a
-# minute listening for radar first.
-CHANNEL="${CHANNEL:-36}"
+COUNTRY="${COUNTRY:-US}"
+# Which channel matters more than it looks: a car lists only the 5 GHz channels
+# its own region table allows, and a network on any other one is simply absent
+# - not weak, not refused, just not there. 149 is the bottom of the upper band,
+# it is not a DFS channel so the radio can transmit immediately rather than
+# listening for radar first, and it is permitted the highest power of any of
+# them. Teslas list their supported channels under Wi-Fi in the owner's manual;
+# if the network does not appear, that table is the first place to look, and
+# 36-48 is the usual alternative.
+CHANNEL="${CHANNEL:-149}"
 PROFILE="${PROFILE:-tesbridge-ap}"
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
@@ -49,12 +54,22 @@ nmcli connection modify "$PROFILE" \
     802-11-wireless-security.proto rsn \
     802-11-wireless-security.pairwise ccmp \
     802-11-wireless-security.group ccmp \
+    802-11-wireless-security.pmf 1 \
     802-11-wireless-security.psk "$PSK" \
     ipv4.method shared \
     ipv4.addresses "$ADDR" \
     ipv6.method ignore \
     connection.autoconnect yes \
     connection.autoconnect-priority 10
+
+# pmf 1 is "disable", and it is the difference between a network the car can
+# see and one it cannot. Left at the default, NetworkManager offers management
+# frame protection, which makes this a WPA2/WPA3 transition access point - a
+# phone reports it as WPA3-Personal and joins over SAE quite happily, while the
+# car, whose wifi predates WPA3, does not list it at all. Turning protection
+# off leaves plain WPA2-PSK with CCMP, which both ends understand. The network
+# it guards has one passphrase, two devices and no uplink, so there is little
+# for the protection to be worth here.
 
 # `ipv4.method shared` is what gets the phone an address at all: NetworkManager
 # runs a dnsmasq for the subnet and NATs it out whatever the default route is.
